@@ -17,28 +17,54 @@
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; overscroll-behavior:none; }
   .app { display:grid; grid-template-columns:1fr 300px; grid-template-rows:auto 1fr; height:100vh; height:100dvh; }
-  header { grid-column:1/3; display:flex; align-items:center; gap:10px; padding:8px 14px; padding-top:calc(8px + env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--panel); }
+  header { grid-column:1/3; display:flex; align-items:center; gap:8px; padding:8px 14px; padding-top:calc(8px + env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--panel); }
   header h1 { font-size:15px; margin:0; font-weight:600; white-space:nowrap; display:flex; align-items:center; gap:8px; }
   header h1 img { width:22px; height:22px; border-radius:5px; }
-  .tf { display:flex; gap:2px; margin-left:8px; overflow-x:auto; scrollbar-width:none; }
+  .tf { display:flex; gap:2px; margin-left:8px; overflow-x:auto; scrollbar-width:none; min-width:0; flex:0 1 auto; }
+  .tools { flex-shrink:0; }
   .tf::-webkit-scrollbar { display:none; }
-  .tf button, .menu { background:none; border:0; color:var(--muted); padding:5px 9px; border-radius:4px; cursor:pointer; font:inherit; white-space:nowrap; }
-  .tf button:hover, .tf button.on { color:var(--text); background:var(--line); }
-  .menu { display:none; margin-left:auto; font-size:20px; padding:2px 10px; color:var(--text); }
-  #chart { min-width:0; min-height:0; }
+  .btn { background:none; border:0; color:var(--muted); padding:5px 9px; border-radius:4px; cursor:pointer; font:inherit; white-space:nowrap; }
+  .btn:hover, .btn.on { color:var(--text); background:var(--line); }
+  .tools { display:flex; gap:2px; margin-left:auto; }
+  .tools .btn { color:var(--text); }
+  .menu { display:none; font-size:20px; padding:2px 10px; }
+
+  #chartWrap { position:relative; min-width:0; min-height:0; }
+  #chart { position:absolute; inset:0; }
+  #legend { position:absolute; left:10px; top:8px; z-index:3; pointer-events:none; font-size:12px; font-variant-numeric:tabular-nums; line-height:1.6; }
+  #legend .ttl { font-size:14px; font-weight:600; }
+  #legend .ttl small { color:var(--muted); font-weight:400; margin-left:6px; }
+  #legend .row span { margin-right:8px; }
+  #legend .lbl { color:var(--muted); }
+  .paneTag { position:absolute; left:8px; top:3px; font-size:11px; z-index:3; pointer-events:none; opacity:.9; }
+  #msg { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); z-index:4; background:var(--bg); }
+  #msg.show { display:flex; }
+  #msg button { margin-top:12px; }
+
   aside { border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
   aside h2 { font-size:13px; margin:0; padding:12px 14px 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.05em; display:flex; justify-content:space-between; align-items:center; }
   .close { display:none; background:none; border:0; color:var(--text); font-size:22px; cursor:pointer; }
   .add { display:flex; gap:6px; padding:0 14px 10px; }
-  .add input { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:8px; border-radius:4px; font:inherit; font-size:16px; }
-  .add button { background:var(--accent); color:#fff; border:0; border-radius:4px; padding:0 12px; cursor:pointer; font:inherit; }
+  input, select { background:var(--bg); border:1px solid var(--line); color:var(--text); padding:8px; border-radius:4px; font:inherit; font-size:16px; }
+  .add input { flex:1; min-width:0; }
+  .primary { background:var(--accent); color:#fff; border:0; border-radius:4px; padding:8px 12px; cursor:pointer; font:inherit; }
   ul { list-style:none; margin:0; padding:0; overflow:auto; }
-  li { display:flex; align-items:center; gap:8px; padding:8px 8px 8px 14px; cursor:pointer; border-left:2px solid transparent; }
-  li .name { flex:1; min-width:0; }
-  li .q { text-align:right; font-variant-numeric:tabular-nums; font-size:13px; line-height:1.3; }
-  li .q .chg { margin-left:8px; display:inline-block; min-width:58px; }
-  li .q .ext { font-size:11px; color:var(--muted); }
+  #list li { display:flex; align-items:center; gap:8px; padding:8px 8px 8px 14px; cursor:pointer; border-left:2px solid transparent; }
+  #list li:hover, #list li.on { background:#1c2130; }
+  #list li.on { border-left-color:var(--accent); }
+  #list .name { flex:1; min-width:0; }
+  #list .sym { font-weight:600; }
+  #list .ex { color:var(--muted); font-size:12px; margin-left:6px; }
+  #list .q { text-align:right; font-variant-numeric:tabular-nums; font-size:13px; line-height:1.3; }
+  #list .q .chg { margin-left:8px; display:inline-block; min-width:58px; }
+  #list .q .ext { font-size:11px; color:var(--muted); }
+  .x { background:none; border:0; color:var(--muted); cursor:pointer; font-size:18px; }
+  #list .x { visibility:hidden; }
+  #list li:hover .x { visibility:visible; }
+  .x:hover { color:var(--down); }
   .up { color:var(--up); } .dn { color:var(--down); }
+
+  #info { border-top:1px solid var(--line); margin-top:auto; }
   .card { padding:12px 14px; font-variant-numeric:tabular-nums; }
   .card .t { font-size:18px; font-weight:700; }
   .card .d { color:var(--muted); font-size:12px; margin-top:2px; }
@@ -53,23 +79,40 @@
   .card .vol b { display:block; color:var(--text); font-weight:500; }
   .card .bar { height:4px; background:#2bb5c8; border-radius:2px; margin-top:4px; overflow:hidden; }
   .card .bar i { display:block; height:100%; background:var(--accent); }
-  li:hover, li.on { background:#1c2130; }
-  li.on { border-left-color:var(--accent); }
-  li .sym { font-weight:600; }
-  li .ex { color:var(--muted); font-size:12px; margin-left:6px; }
-  li .x { background:none; border:0; color:var(--muted); cursor:pointer; font-size:18px; visibility:hidden; }
-  li:hover .x { visibility:visible; }
-  li .x:hover { color:var(--down); }
-  #info { border-top:1px solid var(--line); margin-top:auto; }
   .hint { color:var(--muted); font-size:12px; padding:8px 14px calc(12px + env(safe-area-inset-bottom)); }
   .shade { display:none; }
 
+  /* Dialogs */
+  dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:0; width:min(520px, 94vw); max-height:86vh; }
+  dialog::backdrop { background:rgba(0,0,0,.55); }
+  dialog header { padding:12px 16px; position:sticky; top:0; }
+  dialog header h3 { margin:0; font-size:16px; flex:1; }
+  dialog .body { padding:14px 16px; overflow:auto; max-height:calc(86vh - 56px); }
+  dialog h4 { margin:4px 0 8px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
+  .indRow { display:flex; align-items:center; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); flex-wrap:wrap; }
+  .indRow .n { flex:1; min-width:120px; font-weight:500; }
+  .indRow label { font-size:12px; color:var(--muted); display:flex; align-items:center; gap:4px; }
+  .indRow input[type=number] { width:64px; padding:4px 6px; font-size:14px; }
+  .indRow input[type=color] { width:30px; height:28px; padding:0; border:0; background:none; }
+  .avail { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px,1fr)); gap:6px; margin-bottom:16px; }
+  .avail button { text-align:left; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:4px; padding:8px 10px; cursor:pointer; font:inherit; }
+  .avail button:hover { border-color:var(--accent); }
+  .avail small { display:block; color:var(--muted); font-size:11px; }
+  .keyRow { display:flex; gap:6px; margin:10px 0; }
+  .keyRow input { flex:1; min-width:0; }
+  a { color:var(--accent); }
+  ol { padding-left:20px; margin:8px 0; } ol li { margin:4px 0; }
+
   @media (max-width: 760px) {
     .app { grid-template-columns:1fr; }
-    header { grid-column:1; padding-left:10px; padding-right:6px; }
-    header h1 span { display:none; }
+    header { grid-column:1; padding-left:10px; padding-right:6px; gap:4px; }
+    header h1 { display:none; }
+    #legend { font-size:11px; line-height:1.45; left:6px; }
+    #legend .ttl { font-size:13px; }
+    .tf { margin-left:2px; }
+    .btn { padding:5px 7px; }
     .menu, .close { display:block; }
-    li .x { visibility:visible; }
+    #list .x { visibility:visible; }
     aside { position:fixed; top:0; right:0; bottom:0; width:min(86vw,340px); z-index:20; transform:translateX(100%); transition:transform .2s; padding-top:env(safe-area-inset-top); border-left:1px solid var(--line); }
     body.open aside { transform:none; }
     body.open .shade { display:block; position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:10; }
@@ -81,51 +124,330 @@
   <header>
     <h1><img src="icons/icon-192.png" alt=""><span>Můj graf</span></h1>
     <div class="tf" id="tf"></div>
-    <button class="menu" id="menu" title="Watchlist">☰</button>
+    <div class="tools">
+      <button class="btn" id="indBtn" title="Indikátory">ƒx</button>
+      <button class="btn" id="setBtn" title="Nastavení">⚙</button>
+      <button class="btn menu" id="menu" title="Watchlist">☰</button>
+    </div>
   </header>
-  <div id="chart"></div>
+  <div id="chartWrap">
+    <div id="chart"></div>
+    <div id="legend"></div>
+    <div id="msg"></div>
+  </div>
   <aside>
     <h2>Watchlist <button class="close" id="close">×</button></h2>
     <form class="add" id="addForm">
       <input id="addInput" placeholder="Přidat, např. NASDAQ:TSLA" autocomplete="off" autocapitalize="characters">
-      <button type="submit">+</button>
+      <button class="primary" type="submit">+</button>
     </form>
     <ul id="list"></ul>
     <div id="info"></div>
-    <div class="hint">Data: TradingView, ceny se obnovují každou minutu. Seznam se ukládá v tomto zařízení.</div>
+    <div class="hint">Graf: Twelve Data · ceny v kartě: TradingView. Seznam se ukládá v tomto zařízení.</div>
   </aside>
 </div>
 <div class="shade" id="shade"></div>
 
-<script src="https://s3.tradingview.com/tv.js"></script>
+<dialog id="indDlg">
+  <header><h3>Indikátory</h3><button class="x" data-close>×</button></header>
+  <div class="body">
+    <h4>Přidat</h4>
+    <div class="avail" id="avail"></div>
+    <h4>Na grafu</h4>
+    <div id="active"></div>
+  </div>
+</dialog>
+
+<dialog id="setDlg">
+  <header><h3>Nastavení</h3><button class="x" data-close>×</button></header>
+  <div class="body">
+    <h4>Klíč k datům grafu (Twelve Data)</h4>
+    <p style="margin:0;color:var(--muted)">Graf potřebuje bezplatný klíč. Uloží se jen v tomto zařízení.</p>
+    <ol>
+      <li>Zaregistruj se zdarma na <a href="https://twelvedata.com/register" target="_blank" rel="noopener">twelvedata.com</a>.</li>
+      <li>V přehledu účtu (API Keys) zkopíruj svůj klíč.</li>
+      <li>Vlož ho sem a ulož.</li>
+    </ol>
+    <div class="keyRow"><input id="keyInput" placeholder="API klíč" autocomplete="off" spellcheck="false"><button class="primary" id="keySave">Uložit</button></div>
+    <p style="margin:0;color:var(--muted);font-size:12px">Bezplatný tarif: 8 načtení za minutu, 800 za den. Grafy se ukládají do mezipaměti, takže to na běžné používání stačí.</p>
+  </div>
+</dialog>
+
+<script src="https://unpkg.com/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"></script>
 <script>
+// ================= State =================
 const DEFAULT = ["NASDAQ:AMZN","NYSE:UBER","NYSE:NU","NASDAQ:AMD","TSX:CSU","NASDAQ:ASML","NASDAQ:GOOGL","NASDAQ:META","NYSE:SPGI","NASDAQ:BKNG"];
-const TF = [["1","1m"],["5","5m"],["15","15m"],["60","1h"],["240","4h"],["D","D"],["W","W"],["M","M"]];
-let list = JSON.parse(localStorage.getItem("wl") || "null") || DEFAULT;
-let current = localStorage.getItem("cur") || "NASDAQ:AMD";
-let interval = localStorage.getItem("tf") || "D";
+const TF = [["1min","1m"],["5min","5m"],["15min","15m"],["1h","1h"],["4h","4h"],["1day","D"],["1week","W"],["1month","M"]];
+const INTRADAY = v => !["1day","1week","1month"].includes(v);
+const store = { get:(k,d)=>{ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set:(k,v)=>localStorage.setItem(k, JSON.stringify(v)) };
+
+let list = store.get("wl", DEFAULT);
+let current = store.get("cur2", localStorage.getItem("cur") || "NASDAQ:AMD");
+let interval = store.get("tf2", "1day");
+let apiKey = store.get("tdkey", "");
+let inds = store.get("inds", [
+  { id:1, type:"vol",  p:{} },
+  { id:2, type:"sma",  p:{ length:50 },  color:"#e0b84a" },
+  { id:3, type:"sma",  p:{ length:200 }, color:"#3d7bfd" },
+  { id:4, type:"rsi",  p:{ length:14 },  color:"#9c7bff" },
+]);
 const mobile = () => matchMedia("(max-width: 760px)").matches;
-
-function save(){ localStorage.setItem("wl", JSON.stringify(list)); localStorage.setItem("cur", current); localStorage.setItem("tf", interval); }
+function save(){ store.set("wl", list); store.set("cur2", current); store.set("tf2", interval); store.set("inds", inds); }
 function drawer(open){ document.body.classList.toggle("open", open); }
+const $ = id => document.getElementById(id);
 
-function renderChart(){
-  document.getElementById("chart").innerHTML = '<div id="tvc" style="height:100%"></div>';
-  if (!window.TradingView) { document.getElementById("tvc").innerHTML = '<p style="padding:20px;color:#7d8496">Graf se nenačetl – zkontroluj připojení k internetu.</p>'; return; }
-  new TradingView.widget({
-    container_id: "tvc", autosize: true, symbol: current, interval,
-    timezone: "Europe/Prague", theme: "dark", style: "1", locale: "cs",
-    allow_symbol_change: true, hide_side_toolbar: mobile(), withdateranges: !mobile(),
-    studies: [
-      { id: "MASimple@tv-basicstudies", inputs: { length: 50 } },
-      { id: "MASimple@tv-basicstudies", inputs: { length: 200 } },
-      { id: "RSI@tv-basicstudies", inputs: { length: 14 } }
-    ]
+// ================= Indicator math =================
+function sma(v, n){ const o = Array(v.length).fill(null); let s = 0; for (let i = 0; i < v.length; i++){ s += v[i]; if (i >= n) s -= v[i-n]; if (i >= n-1) o[i] = s/n; } return o; }
+function ema(v, n){ const o = Array(v.length).fill(null); const k = 2/(n+1); let e = null, s = 0, c = 0;
+  for (let i = 0; i < v.length; i++){ if (v[i] == null) continue; if (e == null){ s += v[i]; c++; if (c === n){ e = s/n; o[i] = e; } } else { e = v[i]*k + e*(1-k); o[i] = e; } } return o; }
+function wilder(v, n){ const o = Array(v.length).fill(null); let a = null, s = 0;
+  for (let i = 0; i < v.length; i++){ if (i < n){ s += v[i]; if (i === n-1){ a = s/n; o[i] = a; } } else { a = (a*(n-1) + v[i])/n; o[i] = a; } } return o; }
+function stdev(v, n, m){ return v.map((_, i) => { if (m[i] == null) return null; let s = 0; for (let j = i-n+1; j <= i; j++) s += (v[j]-m[i])**2; return Math.sqrt(s/n); }); }
+function rsi(c, n){ const g = [0], l = [0]; for (let i = 1; i < c.length; i++){ const d = c[i]-c[i-1]; g.push(Math.max(d,0)); l.push(Math.max(-d,0)); }
+  const ag = wilder(g.slice(1), n), al = wilder(l.slice(1), n);
+  return [null, ...ag.map((x, i) => x == null ? null : al[i] === 0 ? 100 : 100 - 100/(1 + x/al[i]))]; }
+function rolling(v, n, fn){ return v.map((_, i) => i < n-1 ? null : fn(v.slice(i-n+1, i+1))); }
+
+// Indicator catalogue: overlay = drawn on price pane
+const IND = {
+  sma:  { name:"SMA", desc:"Jednoduchý klouzavý průměr", overlay:true, def:{ length:20 }, color:"#e0b84a",
+          calc:(b,p)=>[{ data: sma(b.map(x=>x.close), p.length) }] , label:p=>`SMA ${p.length}` },
+  ema:  { name:"EMA", desc:"Exponenciální klouzavý průměr", overlay:true, def:{ length:20 }, color:"#ff8a65",
+          calc:(b,p)=>[{ data: ema(b.map(x=>x.close), p.length) }], label:p=>`EMA ${p.length}` },
+  bb:   { name:"Bollinger Bands", desc:"Pásma volatility", overlay:true, def:{ length:20, mult:2 }, color:"#4dd0e1",
+          calc:(b,p)=>{ const c = b.map(x=>x.close), m = sma(c, p.length), sd = stdev(c, p.length, m);
+            return [{ data:m, dim:true }, { data:m.map((x,i)=>x==null?null:x+p.mult*sd[i]) }, { data:m.map((x,i)=>x==null?null:x-p.mult*sd[i]) }]; },
+          label:p=>`BB ${p.length} ${p.mult}` },
+  vwap: { name:"VWAP", desc:"Průměrná cena vážená objemem (po dnech)", overlay:true, def:{}, color:"#f06292",
+          calc:b=>{ let pv = 0, vv = 0, day = null; return [{ data: b.map(x => { const d = new Date(x.t*1000).toISOString().slice(0,10);
+            if (d !== day){ day = d; pv = 0; vv = 0; } const tp = (x.high+x.low+x.close)/3; pv += tp*(x.volume||0); vv += (x.volume||0); return vv ? pv/vv : null; }) }]; },
+          label:()=>"VWAP" },
+  vol:  { name:"Objem", desc:"Objem obchodů", overlay:true, def:{}, label:()=>"Objem" },
+  rsi:  { name:"RSI", desc:"Index relativní síly", def:{ length:14 }, color:"#9c7bff", levels:[70,30],
+          calc:(b,p)=>[{ data: rsi(b.map(x=>x.close), p.length) }], label:p=>`RSI ${p.length}` },
+  macd: { name:"MACD", desc:"Konvergence/divergence průměrů", def:{ fast:12, slow:26, signal:9 }, color:"#3d7bfd",
+          calc:(b,p)=>{ const c = b.map(x=>x.close), f = ema(c,p.fast), s = ema(c,p.slow); const m = f.map((x,i)=>x==null||s[i]==null?null:x-s[i]);
+            const sig = ema(m, p.signal); return [{ hist:true, data:m.map((x,i)=>x==null||sig[i]==null?null:x-sig[i]) }, { data:m }, { data:sig, color:"#ff8a65" }]; },
+          label:p=>`MACD ${p.fast} ${p.slow} ${p.signal}` },
+  stoch:{ name:"Stochastic", desc:"Stochastický oscilátor", def:{ k:14, smooth:3, d:3 }, color:"#3d7bfd", levels:[80,20],
+          calc:(b,p)=>{ const hh = rolling(b.map(x=>x.high), p.k, a=>Math.max(...a)), ll = rolling(b.map(x=>x.low), p.k, a=>Math.min(...a));
+            const raw = b.map((x,i)=>hh[i]==null?null:(hh[i]===ll[i]?50:(x.close-ll[i])/(hh[i]-ll[i])*100));
+            const k = smaN(raw, p.smooth), d = smaN(k, p.d); return [{ data:k }, { data:d, color:"#ff8a65" }]; },
+          label:p=>`Stoch ${p.k} ${p.smooth} ${p.d}` },
+  atr:  { name:"ATR", desc:"Průměrné skutečné rozpětí", def:{ length:14 }, color:"#e0b84a",
+          calc:(b,p)=>{ const tr = b.map((x,i)=>i===0?x.high-x.low:Math.max(x.high-x.low, Math.abs(x.high-b[i-1].close), Math.abs(x.low-b[i-1].close))); return [{ data:wilder(tr, p.length) }]; },
+          label:p=>`ATR ${p.length}` },
+  obv:  { name:"OBV", desc:"On-balance volume", def:{}, color:"#4dd0e1",
+          calc:b=>{ let o = 0; return [{ data:b.map((x,i)=>{ if (i>0){ if (x.close>b[i-1].close) o += x.volume||0; else if (x.close<b[i-1].close) o -= x.volume||0; } return o; }) }]; },
+          label:()=>"OBV" },
+};
+// SMA that tolerates leading nulls
+function smaN(v, n){ const o = Array(v.length).fill(null); const start = v.findIndex(x=>x!=null); if (start < 0) return o;
+  const s = sma(v.slice(start), n); s.forEach((x,i)=>o[start+i]=x); return o; }
+const PARAM_LABEL = { length:"Délka", mult:"Násobek", fast:"Rychlá", slow:"Pomalá", signal:"Signál", k:"%K", smooth:"Vyhlazení", d:"%D" };
+
+// ================= Data =================
+const cache = {};       // key -> { at, bars }
+let bars = [];          // current candles: {t (unix s, UTC), time (chart time), open, high, low, close, volume}
+
+function tdParams(full){
+  const [ex, sym] = full.includes(":") ? full.split(":") : ["", full];
+  const p = new URLSearchParams({ symbol: sym });
+  if (ex && !["NASDAQ","NYSE","AMEX","ARCA","NYSEARCA","BATS","CBOE"].includes(ex)) p.set("exchange", ex);
+  return p;
+}
+const localShift = t => t - new Date(t*1000).getTimezoneOffset()*60; // show intraday in local time
+
+async function loadBars(force){
+  const key = current + "|" + interval;
+  const c = cache[key];
+  const maxAge = INTRADAY(interval) ? 120e3 : 30*60e3;
+  if (!force && c && Date.now() - c.at < maxAge) return c.bars;
+  if (!apiKey) throw { needKey: true };
+  const p = tdParams(current);
+  p.set("interval", interval); p.set("outputsize", "5000"); p.set("order", "asc"); p.set("timezone", "UTC"); p.set("apikey", apiKey);
+  const r = await fetch("https://api.twelvedata.com/time_series?" + p);
+  const j = await r.json();
+  if (j.status === "error" || !j.values) throw { message: j.message || "Data se nepodařilo načíst." , code: j.code };
+  const out = j.values.map(v => {
+    const intr = INTRADAY(interval);
+    const t = Date.parse(intr ? v.datetime.replace(" ", "T") + "Z" : v.datetime + "T00:00:00Z") / 1000;
+    return { t, time: intr ? localShift(t) : v.datetime.slice(0,10), open:+v.open, high:+v.high, low:+v.low, close:+v.close, volume: v.volume != null ? +v.volume : 0 };
   });
-  renderInfo();
+  cache[key] = { at: Date.now(), bars: out };
+  return out;
 }
 
-// ---- Quotes (incl. pre-market / post-market) from TradingView's public scanner ----
+// ================= Chart =================
+let chart = null, candle = null, volSeries = null, legendSeries = [];
+const LC = window.LightweightCharts;
+
+function showMsg(html){ const m = $("msg"); m.innerHTML = html ? `<div>${html}</div>` : ""; m.classList.toggle("show", !!html); }
+
+async function renderChart(force){
+  if (!LC){ showMsg("Graf se nenačetl – zkontroluj připojení k internetu."); return; }
+  showMsg(bars.length ? "" : "Načítám…");
+  try {
+    bars = await loadBars(force);
+    showMsg("");
+  } catch (e) {
+    bars = [];
+    if (chart){ chart.remove(); chart = null; }
+    $("legend").innerHTML = "";
+    if (e.needKey) showMsg('Pro vlastní graf je potřeba bezplatný klíč Twelve Data.<br><button class="primary" onclick="openSettings()">Nastavit klíč</button>');
+    else if (e.code === 429) showMsg("Překročen limit bezplatného tarifu (8 načtení za minutu). Zkus to za chvíli.");
+    else showMsg("Graf pro " + esc(current) + " se nepodařilo načíst.<br><small>" + esc(e.message || String(e)) + "</small>");
+    return;
+  }
+  drawChart();
+}
+
+function drawChart(){
+  const keepRange = chart && chart._sym === current + interval ? chart.timeScale().getVisibleLogicalRange() : null;
+  if (chart) chart.remove();
+  const intr = INTRADAY(interval);
+  chart = LC.createChart($("chart"), {
+    autoSize: true,
+    layout: { background: { type: "solid", color: "#0f1117" }, textColor: "#9aa1b2", fontSize: 11, panes: { separatorColor: "#262b38", separatorHoverColor: "#3d7bfd33" } },
+    grid: { vertLines: { color: "#1a1e29" }, horzLines: { color: "#1a1e29" } },
+    rightPriceScale: { borderColor: "#262b38" },
+    timeScale: { borderColor: "#262b38", timeVisible: intr, secondsVisible: false, rightOffset: 6 },
+    crosshair: { mode: 0 },
+    localization: { locale: "cs-CZ" },
+  });
+  chart._sym = current + interval;
+
+  candle = chart.addSeries(LC.CandlestickSeries, {
+    upColor: "#26a69a", downColor: "#ef5350", borderVisible: false, wickUpColor: "#26a69a", wickDownColor: "#ef5350",
+  });
+  candle.setData(bars.map(b => ({ time:b.time, open:b.open, high:b.high, low:b.low, close:b.close })));
+
+  legendSeries = [];
+  let pane = 0;
+  for (const ind of inds){
+    const def = IND[ind.type]; if (!def) continue;
+    if (ind.type === "vol"){
+      volSeries = chart.addSeries(LC.HistogramSeries, { priceScaleId: "vol", priceFormat: { type: "volume" }, lastValueVisible: false, priceLineVisible: false });
+      chart.priceScale("vol").applyOptions({ scaleMargins: { top: 0.8, bottom: 0 } });
+      volSeries.setData(bars.map(b => ({ time:b.time, value:b.volume, color: b.close >= b.open ? "#26a69a55" : "#ef535055" })));
+      legendSeries.push({ ind, label: def.label(ind.p), series: [volSeries], vol: true });
+      continue;
+    }
+    const target = def.overlay ? 0 : ++pane;
+    const parts = def.calc(bars, ind.p);
+    const color = ind.color || def.color;
+    const ser = parts.map(part => {
+      let s;
+      if (part.hist){
+        s = chart.addSeries(LC.HistogramSeries, { priceLineVisible:false, lastValueVisible:false }, target);
+        s.setData(bars.map((b,i)=>part.data[i]==null?{ time:b.time }:{ time:b.time, value:part.data[i], color: part.data[i] >= 0 ? "#26a69a88" : "#ef535088" }));
+      } else {
+        s = chart.addSeries(LC.LineSeries, { color: part.color || color, lineWidth: part.dim ? 1 : 2, lineStyle: part.dim ? 2 : 0,
+          priceLineVisible:false, lastValueVisible: !def.overlay || !part.dim, crosshairMarkerVisible:false }, target);
+        s.setData(bars.map((b,i)=>part.data[i]==null?{ time:b.time }:{ time:b.time, value:part.data[i] }));
+      }
+      return s;
+    });
+    (def.levels || []).forEach(l => ser[0].createPriceLine({ price:l, color:"#7d849666", lineWidth:1, lineStyle:2, axisLabelVisible:false }));
+    legendSeries.push({ ind, label: def.label(ind.p), series: ser, color, pane: target });
+  }
+  // Sub-panes share space evenly; price pane always keeps at least ~55 % of the height
+  const panes = chart.panes(), nSub = panes.length - 1;
+  panes.forEach((p, i) => p.setStretchFactor(i === 0 ? Math.max(3, nSub * 1.3) : 1));
+  requestAnimationFrame(() => legendSeries.filter(L => L.pane).forEach(L => {
+    const el = chart && chart.panes()[L.pane] && chart.panes()[L.pane].getHTMLElement(); if (!el) return;
+    el.style.position = "relative";
+    const tag = document.createElement("div"); tag.className = "paneTag"; tag.textContent = L.label; tag.style.color = L.color;
+    el.appendChild(tag);
+  }));
+
+  if (keepRange) chart.timeScale().setVisibleLogicalRange(keepRange);
+  else { const n = bars.length; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - (mobile() ? 90 : 180)), to: n + 6 }); }
+
+  chart.subscribeCrosshairMove(p => renderLegend(p && p.time != null ? p : null));
+  renderLegend(null);
+}
+
+const fmt = (v, d = 2) => v == null || isNaN(v) ? "–" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sign = v => (v > 0 ? "+" : "") + fmt(v);
+const cls = v => v > 0 ? "up" : v < 0 ? "dn" : "";
+const vol = v => v == null ? "–" : v >= 1e9 ? fmt(v/1e9) + " B" : v >= 1e6 ? fmt(v/1e6) + " M" : v >= 1e3 ? fmt(v/1e3) + " K" : String(Math.round(v));
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+
+function renderLegend(p){
+  if (!chart || !bars.length) return;
+  let i = bars.length - 1;
+  if (p){ const k = bars.findIndex(b => b.time === p.time); if (k >= 0) i = k; }
+  const b = bars[i], prev = bars[i-1];
+  const ch = prev ? b.close - prev.close : 0, chp = prev ? ch / prev.close * 100 : 0;
+  const c = b.close >= b.open ? "up" : "dn";
+  const [ex, sym] = current.includes(":") ? current.split(":") : ["", current];
+  const tfl = (TF.find(t => t[0] === interval) || [,""])[1];
+  let h = `<div class="ttl">${esc(sym)}<small>${esc(ex)} · ${tfl}</small></div>
+    <div class="row"><span class="lbl">O</span><span class="${c}">${fmt(b.open)}</span><span class="lbl">H</span><span class="${c}">${fmt(b.high)}</span><span class="lbl">L</span><span class="${c}">${fmt(b.low)}</span><span class="lbl">C</span><span class="${c}">${fmt(b.close)}</span><span class="${cls(ch)}">${sign(ch)} (${sign(chp)}%)</span></div>`;
+  for (const L of legendSeries){
+    if (L.pane) continue; // sub-pane values shown on their own axis
+    if (L.vol){ h += `<div class="row"><span class="lbl">${esc(L.label)}</span><span>${vol(b.volume)}</span></div>`; continue; }
+    const vals = L.series.map(s => { const d = s.dataByIndex(i); return d && d.value != null ? fmt(d.value) : "–"; });
+    h += `<div class="row"><span class="lbl">${esc(L.label)}</span><span style="color:${L.color}">${vals.join(" / ")}</span></div>`;
+  }
+  $("legend").innerHTML = h;
+}
+
+// Keep the last daily/weekly/monthly candle in step with the live quote
+function mergeQuote(){
+  const q = quotes[current];
+  if (!q || !candle || !bars.length || INTRADAY(interval) || q.close == null) return;
+  const b = bars[bars.length - 1];
+  if (Math.abs(q.close - b.close) / b.close > 0.25) return; // sanity check (different listing/currency)
+  b.close = q.close; b.high = Math.max(b.high, q.close); b.low = Math.min(b.low, q.close);
+  candle.update({ time:b.time, open:b.open, high:b.high, low:b.low, close:b.close });
+  renderLegend(null);
+}
+
+// ================= Indicator dialog =================
+let nextId = Math.max(0, ...inds.map(i => i.id)) + 1;
+function renderIndDialog(){
+  $("avail").innerHTML = "";
+  Object.entries(IND).forEach(([type, d]) => {
+    if (type === "vol" && inds.some(i => i.type === "vol")) return;
+    const b = document.createElement("button");
+    b.innerHTML = `${esc(d.name)}<small>${esc(d.desc)}</small>`;
+    b.onclick = () => { inds.push({ id: nextId++, type, p: { ...d.def }, color: d.color }); save(); renderIndDialog(); drawChart(); };
+    $("avail").appendChild(b);
+  });
+  const box = $("active"); box.innerHTML = inds.length ? "" : '<p style="color:var(--muted)">Žádné indikátory.</p>';
+  inds.forEach(ind => {
+    const d = IND[ind.type]; if (!d) return;
+    const row = document.createElement("div"); row.className = "indRow";
+    row.innerHTML = `<span class="n">${esc(d.name)}</span>`;
+    Object.keys(d.def).forEach(k => {
+      const l = document.createElement("label"); l.textContent = PARAM_LABEL[k] || k;
+      const inp = document.createElement("input"); inp.type = "number"; inp.min = k === "mult" ? "0.1" : "1"; inp.step = k === "mult" ? "0.1" : "1"; inp.value = ind.p[k];
+      inp.onchange = () => { const v = parseFloat(inp.value); if (v > 0){ ind.p[k] = k === "mult" ? v : Math.round(v); save(); drawChart(); } };
+      l.appendChild(inp); row.appendChild(l);
+    });
+    if (ind.type !== "vol"){
+      const col = document.createElement("input"); col.type = "color"; col.value = ind.color || d.color; col.title = "Barva";
+      col.oninput = () => { ind.color = col.value; save(); drawChart(); };
+      row.appendChild(col);
+    }
+    const x = document.createElement("button"); x.className = "x"; x.textContent = "×"; x.title = "Odebrat";
+    x.onclick = () => { inds = inds.filter(i => i !== ind); save(); renderIndDialog(); drawChart(); };
+    row.appendChild(x);
+    box.appendChild(row);
+  });
+}
+$("indBtn").onclick = () => { renderIndDialog(); $("indDlg").showModal(); };
+function openSettings(){ $("keyInput").value = apiKey; $("setDlg").showModal(); }
+$("setBtn").onclick = openSettings;
+$("keySave").onclick = () => { apiKey = $("keyInput").value.trim(); store.set("tdkey", apiKey); $("setDlg").close(); Object.keys(cache).forEach(k => delete cache[k]); renderChart(true); };
+document.querySelectorAll("dialog").forEach(d => {
+  d.querySelector("[data-close]").onclick = () => d.close();
+  d.addEventListener("click", e => { if (e.target === d) d.close(); });
+});
+
+// ================= Quotes (incl. pre/post-market) from TradingView scanner =================
 const COLS = ["description","exchange","currency","sector","industry","close","change","change_abs",
   "premarket_close","premarket_change","premarket_change_abs",
   "postmarket_close","postmarket_change","postmarket_change_abs",
@@ -135,59 +457,47 @@ let quotes = {};
 async function loadQuotes(){
   const tickers = [...new Set([...list, current])];
   try {
-    const r = await fetch("https://scanner.tradingview.com/global/scan", {
-      method: "POST", body: JSON.stringify({ symbols: { tickers }, columns: COLS })
-    });
+    const r = await fetch("https://scanner.tradingview.com/global/scan", { method:"POST", body: JSON.stringify({ symbols:{ tickers }, columns: COLS }) });
     const j = await r.json();
     j.data.forEach(row => { const q = {}; COLS.forEach((c, i) => q[c] = row.d[i]); quotes[row.s] = q; });
   } catch (e) { /* offline: keep last values */ }
-  renderList(); renderInfo();
+  renderList(); renderInfo(); mergeQuote();
 }
 
-const fmt = (v, d = 2) => v == null ? "–" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
-const sign = v => (v > 0 ? "+" : "") + fmt(v);
-const cls = v => v > 0 ? "up" : v < 0 ? "dn" : "";
-const vol = v => v == null ? "–" : v >= 1e9 ? fmt(v/1e9) + " B" : v >= 1e6 ? fmt(v/1e6) + " M" : v >= 1e3 ? fmt(v/1e3) + " K" : String(v);
-
-// Which extended session to show: TradingView reports the exchange's current session
-// (handles holidays and early closes). Outside any session, show the last after-hours.
+// TradingView reports the current session (handles holidays/early closes); outside any session show last after-hours
 function extSession(q){
   const cs = q.current_session;
-  let s = cs === "pre_market" ? "pre" : cs === "market" ? null : "post";
-  if (s && q[s + "market_close"] == null) return null;
-  return s;
+  const s = cs === "pre_market" ? "pre" : cs === "market" ? null : "post";
+  return s && q[s + "market_close"] != null ? s : null;
 }
 
 function renderInfo(){
-  const box = document.getElementById("info");
+  const box = $("info");
   const q = quotes[current];
   if (!q) { box.innerHTML = ""; return; }
   const [, sym] = current.includes(":") ? current.split(":") : ["", current];
   const s = extSession(q);
   const ext = s ? `
-    <div class="px2">${fmt(q[s+"market_close"])}<small>${q.currency || ""}</small>
+    <div class="px2">${fmt(q[s+"market_close"])}<small>${esc(q.currency || "")}</small>
       <span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change_abs"])} ${sign(q[s+"market_change"])}%</span></div>
     <div class="when"><span class="sess">${s === "pre" ? "☀ Pre-market" : "☾ Post-market"}</span></div>` : "";
   const ratio = q.average_volume_30d_calc ? Math.min(1, q.volume / (q.volume + q.average_volume_30d_calc)) : 0;
   const delayed = String(q.update_mode || "").startsWith("delayed") ? " · zpožděno 15 min" : "";
   box.innerHTML = `<div class="card">
-    <div class="t"></div>
-    <div class="d desc"></div>
-    <div class="d ind"></div>
-    <div class="px">${fmt(q.close)}<small>${q.currency || ""}</small>
+    <div class="t">${esc(sym)}</div>
+    <div class="d">${esc([q.description, q.exchange].filter(Boolean).join(" · "))}</div>
+    <div class="d">${esc([q.sector, q.industry].filter(Boolean).join(" · "))}</div>
+    <div class="px">${fmt(q.close)}<small>${esc(q.currency || "")}</small>
       <span class="${cls(q.change)}">${sign(q.change_abs)} ${sign(q.change)}%</span></div>
     <div class="when">${s ? "Při zavření" : "Obchodní seance"}${delayed}</div>
     ${ext}
     <div class="vol"><span>Objem<b>${vol(q.volume)}</b></span><span style="text-align:right">Prům. objem (30D)<b>${vol(q.average_volume_30d_calc)}</b></span></div>
     <div class="bar"><i style="width:${(ratio*100).toFixed(1)}%"></i></div>
   </div>`;
-  box.querySelector(".t").textContent = sym;
-  box.querySelector(".desc").textContent = [q.description, q.exchange].filter(Boolean).join(" · ");
-  box.querySelector(".ind").textContent = [q.sector, q.industry].filter(Boolean).join(" · ");
 }
 
 function renderList(){
-  const ul = document.getElementById("list");
+  const ul = $("list");
   ul.innerHTML = "";
   list.forEach(full => {
     const [ex, sym] = full.includes(":") ? full.split(":") : ["", full];
@@ -195,48 +505,46 @@ function renderList(){
     if (full === current) li.className = "on";
     const q = quotes[full];
     const s = q && extSession(q);
-    li.innerHTML = `<span class="name"><span class="sym"></span><span class="ex"></span></span>
+    li.innerHTML = `<span class="name"><span class="sym">${esc(sym)}</span><span class="ex">${esc(ex)}</span></span>
       <span class="q">${q ? `${fmt(q.close)}<span class="chg ${cls(q.change)}">${sign(q.change)}%</span>
-        ${s ? `<div class="ext">${s === "pre" ? "pre" : "post"} <span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change"])}%</span></div>` : ""}` : ""}</span>
+        ${s ? `<div class="ext">${s} <span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change"])}%</span></div>` : ""}` : ""}</span>
       <button class="x" title="Odebrat">×</button>`;
-    li.querySelector(".sym").textContent = sym;
-    li.querySelector(".ex").textContent = ex;
-    li.onclick = () => { current = full; save(); renderList(); renderChart(); if (mobile()) drawer(false); };
+    li.onclick = () => select(full);
     li.querySelector(".x").onclick = e => { e.stopPropagation(); list = list.filter(x => x !== full); save(); renderList(); };
     ul.appendChild(li);
   });
 }
 
+function select(full){
+  current = full; save(); bars = []; renderList(); renderInfo(); renderChart(); mergeQuote();
+  if (mobile()) drawer(false);
+}
+
 function renderTf(){
-  const box = document.getElementById("tf");
-  box.innerHTML = "";
+  const box = $("tf"); box.innerHTML = "";
   TF.forEach(([v, label]) => {
-    const b = document.createElement("button");
-    b.textContent = label;
-    if (v === interval) b.className = "on";
-    b.onclick = () => { interval = v; save(); renderTf(); renderChart(); };
+    const b = document.createElement("button"); b.className = "btn" + (v === interval ? " on" : ""); b.textContent = label;
+    b.onclick = () => { interval = v; save(); renderTf(); bars = []; renderChart(); };
     box.appendChild(b);
   });
 }
 
-document.getElementById("addForm").onsubmit = e => {
+$("addForm").onsubmit = e => {
   e.preventDefault();
-  const inp = document.getElementById("addInput");
+  const inp = $("addInput");
   const v = inp.value.trim().toUpperCase();
-  if (v && !list.includes(v)) { list.push(v); current = v; save(); renderList(); renderChart(); loadQuotes(); }
+  if (v && !list.includes(v)) { list.push(v); save(); select(v); loadQuotes(); }
   inp.value = ""; inp.blur();
 };
-document.getElementById("menu").onclick = () => drawer(true);
-document.getElementById("close").onclick = () => drawer(false);
-document.getElementById("shade").onclick = () => drawer(false);
-
-let wasMobile = mobile();
-addEventListener("resize", () => { if (mobile() !== wasMobile) { wasMobile = mobile(); drawer(false); renderChart(); } });
+$("menu").onclick = () => drawer(true);
+$("close").onclick = () => drawer(false);
+$("shade").onclick = () => drawer(false);
 
 renderTf(); renderList(); renderChart();
 loadQuotes();
 setInterval(loadQuotes, 60000);
-document.addEventListener("visibilitychange", () => { if (!document.hidden) loadQuotes(); });
+setInterval(() => { if (!document.hidden && INTRADAY(interval)) renderChart(); }, 120000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { loadQuotes(); renderChart(); } });
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
