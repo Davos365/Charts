@@ -64,6 +64,8 @@
   #selBar input[type=color] { width:28px; height:26px; padding:0; border:0; background:none; cursor:pointer; }
   #hintBar { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:6; display:none; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:5px 10px; font-size:12px; color:var(--muted); white-space:nowrap; }
   #hintBar.show { display:block; }
+  #tvNote { position:absolute; left:50%; bottom:42px; transform:translateX(-50%); z-index:6; width:max-content; max-width:92%; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:6px 10px; font-size:12px; color:var(--muted); text-align:center; opacity:0; pointer-events:none; transition:opacity .3s; }
+  #tvNote.show { opacity:1; }
 
   /* Bottom range bar */
   .bottom { grid-column:2; grid-row:3; display:flex; align-items:center; gap:2px; padding:3px 8px calc(3px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:var(--panel); overflow-x:auto; scrollbar-width:none; }
@@ -307,6 +309,7 @@
       <button class="btn" id="selDel" title="Smazat kresbu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/></svg></button>
     </div>
     <div id="hintBar"></div>
+    <div id="tvNote">Graf od TradingView – tento symbol Twelve Data zdarma nenabízí. Kresby a vlastní indikátory tu nejsou, kredity se nečerpají.</div>
     <div id="msg"></div>
   </div>
 
@@ -500,13 +503,19 @@ async function loadBars(force){
     const d = await diskGet(key);
     if (diskFresh(d)) { cache[key] = d; return d.bars; }
   }
+  // Symbols the free Twelve Data plan doesn't cover are remembered for a week, so no credits are spent on them
+  const noTD = store.get("tdNo", {});
+  if (/^(TVC|SP|CBOE|ECONOMICS|FRED):/.test(current) || (noTD[current] && Date.now() - noTD[current] < 7 * 864e5)) throw { unsupported: true };
   if (!apiKey) throw { needKey: true };
   creditsUsed++;
   const p = tdParams(current);
   p.set("interval", interval); p.set("outputsize", "5000"); p.set("order", "asc"); p.set("timezone", "UTC"); p.set("apikey", apiKey);
   const r = await fetch("https://api.twelvedata.com/time_series?" + p);
   const j = await r.json();
-  if (j.status === "error" || !j.values) throw { message: j.message || "Data se nepodařilo načíst.", code: j.code };
+  if (j.status === "error" || !j.values){
+    if ([400, 403, 404].includes(j.code)){ noTD[current] = Date.now(); store.set("tdNo", noTD); throw { unsupported: true, message: j.message }; }
+    throw { message: j.message || "Data se nepodařilo načíst.", code: j.code };
+  }
   const intr = INTRADAY(interval);
   const out = j.values.map(v => {
     const t = Date.parse(intr ? v.datetime.replace(" ", "T") + "Z" : v.datetime + "T00:00:00Z") / 1000;
@@ -534,12 +543,70 @@ async function renderChart(force){
     bars = [];
     if (chart){ chart.remove(); chart = null; mainSeries = null; }
     $("legend").innerHTML = ""; $("draw").innerHTML = "";
+    if (e.unsupported) { tvFallback(); return; }
     if (e.needKey) showMsg('Pro vlastní graf je potřeba bezplatný klíč Twelve Data.<br><button class="primary" onclick="openSettings()">Nastavit klíč</button>');
     else if (e.code === 429) showMsg("Překročen limit bezplatného tarifu (8 načtení za minutu). Zkus to za chvíli.");
     else showMsg("Graf pro " + esc(current) + " se nepodařilo načíst.<br><small>" + esc(e.message || String(e)) + "</small>");
     return;
   }
   drawChart();
+}
+
+// Fallback: TradingView's free chart widget for symbols Twelve Data doesn't offer for free
+// (indices like SPX/VIX, bond yields, interest rates, TSX, Hong Kong…). Costs no API credits.
+const TV_INTERVAL = { "1min":"1", "5min":"5", "15min":"15", "1h":"60", "4h":"240", "1day":"D", "1week":"W", "1month":"M" };
+const TV_STUDY = {
+  sma: p => ({ id:"MASimple@tv-basicstudies", inputs:{ length:p.length } }),
+  ema: p => ({ id:"MAExp@tv-basicstudies", inputs:{ length:p.length } }),
+  bb:  p => ({ id:"BB@tv-basicstudies", inputs:{ length:p.length } }),
+  rsi: p => ({ id:"RSI@tv-basicstudies", inputs:{ length:p.length } }),
+  macd:() => ({ id:"MACD@tv-basicstudies" }),
+  stoch:() => ({ id:"Stochastic@tv-basicstudies" }),
+  atr: p => ({ id:"ATR@tv-basicstudies", inputs:{ length:p.length } }),
+  obv: () => ({ id:"OBV@tv-basicstudies" }),
+  vwap:() => ({ id:"VWAP@tv-basicstudies" }),
+};
+let tvLoading = null;
+const loadTv = () => tvLoading || (tvLoading = new Promise((res, rej) => {
+  const s = document.createElement("script"); s.src = "https://s3.tradingview.com/tv.js"; s.onload = res; s.onerror = () => { tvLoading = null; rej(); }; document.head.appendChild(s);
+}));
+// The free TradingView chart doesn't allow some data sources (TVC, SP, CBOE, ECONOMICS, HKEX).
+// Where an equivalent is allowed, show that instead; otherwise offer a link to TradingView.
+const TV_ALT = {
+  "TVC:VIX":"CAPITALCOM:VIX", "CBOE:VIX":"CAPITALCOM:VIX",
+  "SP:SPX":"FOREXCOM:SPXUSD",
+  "TVC:US10Y":"FRED:DGS10", "TVC:US02Y":"FRED:DGS2",
+  "ECONOMICS:USINTR":"FRED:FEDFUNDS",
+  "HKEX:1810":"OTC:XIACY",
+};
+const TV_BLOCKED = /^(TVC|SP|CBOE|ECONOMICS|HKEX):/;
+async function tvFallback(){
+  const sym = current, tf = interval;
+  const alt = TV_ALT[sym];
+  if (!alt && TV_BLOCKED.test(sym)){
+    if ($("tvc")) $("chart").innerHTML = "";
+    showMsg(`Graf pro ${esc(symOf(sym)[1])} není zdarma dostupný ani z Twelve Data, ani ve vloženém grafu TradingView.<br>
+      <a class="primary" style="display:inline-block;margin-top:12px;text-decoration:none" href="https://www.tradingview.com/chart/?symbol=${encodeURIComponent(sym)}" target="_blank" rel="noopener">Otevřít v TradingView</a>`);
+    return;
+  }
+  showMsg("Načítám…");
+  try { await loadTv(); } catch { showMsg("Graf se nenačetl – zkontroluj připojení k internetu."); return; }
+  if (sym !== current || tf !== interval || chart) return; // user moved on meanwhile
+  showMsg("");
+  const key = sym + "|" + tf + "|" + mobile();
+  if ($("tvc") && $("tvc").dataset.key === key) return; // already showing this chart
+  $("chart").innerHTML = `<div id="tvc" data-key="${esc(key)}" style="position:absolute;inset:0"></div>`;
+  new TradingView.widget({
+    container_id:"tvc", autosize:true, symbol: alt || current, interval:TV_INTERVAL[interval] || "D",
+    timezone:"Europe/Prague", theme:"dark", style:"1", locale:"cs", backgroundColor:"#0f1117",
+    hide_side_toolbar: mobile(), hide_top_toolbar: mobile(), allow_symbol_change:false, withdateranges: !mobile(),
+    studies: inds.filter(i => TV_STUDY[i.type]).map(i => TV_STUDY[i.type](paramsOf(i))),
+  });
+  const n = $("tvNote");
+  n.textContent = alt
+    ? `Graf od TradingView: ${alt} (náhrada za ${symOf(sym)[1]}, hodnoty se mohou mírně lišit). Kredity se nečerpají.`
+    : "Graf od TradingView – tento symbol Twelve Data zdarma nenabízí. Kresby a vlastní indikátory tu nejsou, kredity se nečerpají.";
+  n.classList.add("show"); clearTimeout(n._t); n._t = setTimeout(() => n.classList.remove("show"), 5000);
 }
 
 function heikinAshi(b){ const o = []; b.forEach((x, i) => { const c = (x.open+x.high+x.low+x.close)/4; const op = i ? (o[i-1].open + o[i-1].close)/2 : (x.open+x.close)/2;
@@ -567,6 +634,8 @@ function updateMain(b){
 function drawChart(){
   const keepRange = chart && chart._sym === current + interval ? chart.timeScale().getVisibleLogicalRange() : null;
   if (chart) chart.remove();
+  if ($("tvc")) $("chart").innerHTML = ""; // remove a TradingView fallback chart, if one was shown
+  $("tvNote").classList.remove("show");
   const intr = INTRADAY(interval);
   chart = LC.createChart($("chart"), {
     autoSize: true,
@@ -1215,6 +1284,7 @@ function select(full, defer){
   clearTimeout(selTimer);
   if (defer){
     if (chart){ chart.remove(); chart = null; mainSeries = null; $("legend").innerHTML = ""; $("draw").innerHTML = ""; }
+    if ($("tvc")) $("chart").innerHTML = "";
     showMsg("…");
     selTimer = setTimeout(() => { renderChart(); mergeQuote(); }, 700);
   } else { renderChart(); mergeQuote(); }
