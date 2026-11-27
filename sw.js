@@ -1,7 +1,7 @@
 // Keeps the app shell (page, icons) available so it opens like an installed app.
 // Chart data always comes live from the network.
-const CACHE = "muj-graf-v14";
-const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-180.png"];
+const CACHE = "muj-graf-v15";
+const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-180.png", "icons/favicon-16.png", "icons/favicon-32.png", "icons/favicon-48.png"];
 
 self.addEventListener("install", e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
