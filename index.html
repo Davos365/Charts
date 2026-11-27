@@ -258,12 +258,32 @@ function tdParams(full){
 }
 const localShift = t => t - new Date(t*1000).getTimezoneOffset()*60; // show intraday in local time
 
+// Daily/weekly/monthly history is saved on the device (IndexedDB) and reused for up to 6 hours,
+// as long as it is still the same trading day in New York. The newest candle is kept current
+// from the free TradingView quote (see mergeQuote), so this saves Twelve Data credits.
+const nyDate = (ms = Date.now()) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" }); // YYYY-MM-DD
+const DISK_TTL = 6 * 3600e3;
+const dbp = new Promise(res => {
+  try { const r = indexedDB.open("mujgraf", 1); r.onupgradeneeded = () => r.result.createObjectStore("bars"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }
+  catch { res(null); }
+});
+async function diskGet(k){ const d = await dbp; if (!d) return null;
+  return new Promise(res => { try { const q = d.transaction("bars").objectStore("bars").get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch { res(null); } }); }
+async function diskSet(k, v){ const d = await dbp; if (!d) return; try { d.transaction("bars", "readwrite").objectStore("bars").put(v, k); } catch {} }
+const diskFresh = e => e && Date.now() - e.at < DISK_TTL && nyDate(e.at) === nyDate();
+let creditsUsed = 0; // Twelve Data requests made since the app was opened
+
 async function loadBars(force){
   const key = current + "|" + interval;
   const c = cache[key];
-  const maxAge = INTRADAY(interval) ? 120e3 : 30*60e3;
-  if (!force && c && Date.now() - c.at < maxAge) return c.bars;
+  const maxAge = INTRADAY(interval) ? 120e3 : DISK_TTL;
+  if (!force && c && Date.now() - c.at < maxAge && (INTRADAY(interval) || nyDate(c.at) === nyDate())) return c.bars;
+  if (!force && !INTRADAY(interval)) {
+    const d = await diskGet(key);
+    if (diskFresh(d)) { cache[key] = d; return d.bars; }
+  }
   if (!apiKey) throw { needKey: true };
+  creditsUsed++;
   const p = tdParams(current);
   p.set("interval", interval); p.set("outputsize", "5000"); p.set("order", "asc"); p.set("timezone", "UTC"); p.set("apikey", apiKey);
   const r = await fetch("https://api.twelvedata.com/time_series?" + p);
@@ -275,6 +295,7 @@ async function loadBars(force){
     return { t, time: intr ? localShift(t) : v.datetime.slice(0,10), open:+v.open, high:+v.high, low:+v.low, close:+v.close, volume: v.volume != null ? +v.volume : 0 };
   });
   cache[key] = { at: Date.now(), bars: out };
+  if (!INTRADAY(interval)) diskSet(key, cache[key]);
   return out;
 }
 
@@ -398,10 +419,31 @@ function renderLegend(p){
 function mergeQuote(){
   const q = quotes[current];
   if (!q || !candle || !bars.length || INTRADAY(interval) || q.close == null) return;
-  const b = bars[bars.length - 1];
+  let b = bars[bars.length - 1];
   if (Math.abs(q.close - b.close) / b.close > 0.25) return; // sanity check (different listing/currency)
-  b.close = q.close; b.high = Math.max(b.high, q.close); b.low = Math.min(b.low, q.close);
+  const today = nyDate(), last = String(b.time);
+  const inSession = q.current_session === "market" || q.current_session === "post_market";
+  let changed = false;
+  if (interval === "1day") {
+    if (last === today) {
+      // today's candle exists: take today's open/high/low/close from the live quote
+      if (q.open != null) b.open = q.open;
+      b.high = Math.max(b.high, q.high ?? q.close, q.close); b.low = Math.min(b.low, q.low ?? q.close, q.close); b.close = q.close;
+      if (q.volume != null) b.volume = Math.max(b.volume, q.volume);
+      changed = true;
+    } else if (last < today && inSession && q.open != null) {
+      // saved history ends yesterday and the market has opened: add today's candle
+      b = { t: Date.parse(today + "T00:00:00Z")/1000, time: today, open: q.open, high: q.high ?? q.close, low: q.low ?? q.close, close: q.close, volume: q.volume || 0 };
+      bars.push(b); drawChart(); return;
+    }
+  } else {
+    const sameWeek = interval === "1week" && (Date.parse(today) - Date.parse(last)) / 864e5 < 7;
+    const sameMonth = interval === "1month" && last.slice(0,7) === today.slice(0,7);
+    if (sameWeek || sameMonth) { b.close = q.close; b.high = Math.max(b.high, q.close); b.low = Math.min(b.low, q.close); changed = true; }
+  }
+  if (!changed) return;
   candle.update({ time:b.time, open:b.open, high:b.high, low:b.low, close:b.close });
+  if (volSeries) volSeries.update({ time:b.time, value:b.volume, color: b.close >= b.open ? "#26a69a55" : "#ef535055" });
   renderLegend(null);
 }
 
@@ -451,7 +493,7 @@ document.querySelectorAll("dialog").forEach(d => {
 const COLS = ["description","exchange","currency","sector","industry","close","change","change_abs",
   "premarket_close","premarket_change","premarket_change_abs",
   "postmarket_close","postmarket_change","postmarket_change_abs",
-  "volume","average_volume_30d_calc","update_mode","current_session"];
+  "volume","average_volume_30d_calc","update_mode","current_session","open","high","low"];
 let quotes = {};
 
 async function loadQuotes(){
