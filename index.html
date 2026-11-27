@@ -16,7 +16,7 @@
   :root { --bg:#0f1117; --panel:#161a23; --line:#262b38; --text:#d6d9e0; --muted:#7d8496; --accent:#3d7bfd; --up:#26a69a; --down:#ef5350; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; overscroll-behavior:none; }
-  .app { display:grid; grid-template-columns:44px 1fr 300px; grid-template-rows:auto 1fr auto; height:100vh; height:100dvh; background:var(--bg); }
+  .app { display:grid; grid-template-columns:44px 1fr 300px; grid-template-rows:auto 1fr auto; height:100vh; height:100dvh; height:var(--appH, 100dvh); background:var(--bg); }
 
   /* Top toolbar */
   header.top { grid-column:1/4; display:flex; align-items:center; gap:6px; padding:6px 10px; padding-top:calc(6px + env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--panel); }
@@ -168,7 +168,7 @@
 
   /* Bottom sheet (phone menus) */
   #sheetBg { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:60; display:none; }
-  #sheet { position:fixed; left:0; right:0; bottom:0; z-index:61; background:var(--panel); border-radius:16px 16px 0 0; padding:8px 16px calc(16px + env(safe-area-inset-bottom)); max-height:80vh; overflow:auto; transform:translateY(105%); transition:transform .22s ease; }
+  #sheet { position:fixed; left:0; right:0; bottom:calc(-1 * var(--gap, 0px)); z-index:61; background:var(--panel); border-radius:16px 16px 0 0; padding:8px 16px calc(16px + env(safe-area-inset-bottom)); max-height:80vh; overflow:auto; transform:translateY(105%); transition:transform .22s ease; }
   body.sheet #sheetBg { display:block; }
   body.sheet #sheet { transform:none; }
   #sheet .grab { width:40px; height:4px; border-radius:2px; background:var(--line); margin:4px auto 12px; }
@@ -182,10 +182,21 @@
   #sheet .chip.danger { color:var(--down); }
   #sheet .symRow { display:flex; gap:8px; }
   #sheet .symRow input { flex:1; min-width:0; text-transform:uppercase; }
+  #sheet .symList { margin-top:8px; }
+  #sheet .slSec { color:var(--muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; padding:12px 2px 4px; }
+  #sheet .slRow { width:100%; display:flex; align-items:center; gap:12px; background:none; border:0; border-bottom:1px solid #1f2430; color:var(--text); padding:9px 2px; font:inherit; text-align:left; cursor:pointer; }
+  #sheet .slRow.on { background:#3d7bfd1a; border-radius:8px; }
+  #sheet .slRow .logo2 { width:34px; height:34px; } #sheet .slRow .logo2 > i { font-size:12px; }
+  #sheet .slRow .n { flex:1; min-width:0; display:flex; flex-direction:column; }
+  #sheet .slRow .n b { font-size:16px; }
+  #sheet .slRow .n small, #sheet .slRow .v small { color:var(--muted); font-size:12px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #sheet .slRow .v { text-align:right; font-variant-numeric:tabular-nums; display:flex; flex-direction:column; font-size:15px; }
+  #sheet .slRow .v small.up { color:var(--up); } #sheet .slRow .v small.dn { color:var(--down); }
 
   @media (max-width: 760px) {
     .m-only { display:revert !important; }
     .d-only, header.top, nav.left, .bottom, #info, .hint, .close, .shade { display:none !important; }
+    html, body { overflow:hidden; }
     .app { grid-template-columns:1fr; grid-template-rows:auto 1fr; }
 
     /* --- Chart page --- */
@@ -205,7 +216,7 @@
     #legend .ttl { display:none; }
     #selBar { top:auto; bottom:12px; }
     #hintBar { bottom:auto; top:8px; }
-    #mBar { position:fixed; left:0; right:0; bottom:0; z-index:15; display:flex !important; gap:8px; align-items:center; padding:6px 12px calc(4px + env(safe-area-inset-bottom) / 2); background:linear-gradient(transparent, var(--bg) 35%); }
+    #mBar { position:fixed; left:0; right:0; bottom:calc(-1 * var(--gap, 0px)); z-index:15; display:flex !important; gap:8px; align-items:center; padding:6px 12px calc(4px + env(safe-area-inset-bottom) / 2); background:linear-gradient(transparent, var(--bg) 35%); }
     .pill { background:#1e2330; border:1px solid #2c3242; color:var(--text); border-radius:999px; height:48px; display:flex; align-items:center; gap:8px; padding:0 16px; font:inherit; font-size:16px; cursor:pointer; box-shadow:0 4px 16px #0007; }
     .pill svg { width:22px; height:22px; }
     .pill.sym { flex:1; min-width:0; padding-left:8px; }
@@ -215,7 +226,7 @@
     .pill.round { width:48px; padding:0; justify-content:center; }
 
     /* --- List page (full screen, like a phone watchlist) --- */
-    aside { position:fixed; inset:0; z-index:20; border:0; background:#0b0d12; padding-top:env(safe-area-inset-top); transform:translateX(-100%); transition:transform .2s ease; }
+    aside { position:fixed; top:0; left:0; right:0; bottom:calc(-1 * var(--gap, 0px)); z-index:20; border:0; background:#0b0d12; padding-top:env(safe-area-inset-top); transform:translateX(-100%); transition:transform .2s ease; }
     body.m-list aside { transform:none; }
     aside h2 { font-size:22px; color:var(--text); text-transform:none; letter-spacing:0; padding:14px 16px 8px; }
     aside h2 .dots { font-size:14px; }
@@ -235,7 +246,7 @@
     #list li.row .dots { visibility:visible; padding:6px 4px; }
 
     /* Mini price bar on the list page */
-    #mMini { position:fixed; left:12px; right:12px; bottom:calc(12px + env(safe-area-inset-bottom)); z-index:25; display:none !important; align-items:center; gap:10px; padding:8px 14px 8px 8px; background:#1e2330; border:1px solid #2c3242; border-radius:999px; box-shadow:0 6px 24px #000a; cursor:pointer; font-variant-numeric:tabular-nums; }
+    #mMini { position:fixed; left:12px; right:12px; bottom:calc(10px + env(safe-area-inset-bottom) / 2 - var(--gap, 0px)); z-index:25; display:none !important; align-items:center; gap:10px; padding:8px 14px 8px 8px; background:#1e2330; border:1px solid #2c3242; border-radius:999px; box-shadow:0 6px 24px #000a; cursor:pointer; font-variant-numeric:tabular-nums; }
     body.m-list #mMini { display:flex !important; }
     #mMini .logo2 { width:34px; height:34px; }
     #mMini .mid { flex:1; min-width:0; line-height:1.25; }
@@ -402,10 +413,10 @@ function smaN(v, n){ const o = Array(v.length).fill(null); const start = v.findI
   const s = sma(v.slice(start), n); s.forEach((x,i)=>o[start+i]=x); return o; }
 
 const IND = {
-  sma:  { name:"SMA", desc:"Jednoduchý klouzavý průměr", overlay:true, def:{ length:20 }, color:"#e0b84a",
-          calc:(b,p)=>[{ data: sma(b.map(x=>x.close), p.length) }] , label:p=>`SMA ${p.length}` },
-  ema:  { name:"EMA", desc:"Exponenciální klouzavý průměr", overlay:true, def:{ length:20 }, color:"#ff8a65",
-          calc:(b,p)=>[{ data: ema(b.map(x=>x.close), p.length) }], label:p=>`EMA ${p.length}` },
+  sma:  { name:"SMA", desc:"Jednoduchý klouzavý průměr", overlay:true, def:{ length:20, dash:true }, color:"#e0b84a",
+          calc:(b,p)=>[{ data: sma(b.map(x=>x.close), p.length), dashed:p.dash }] , label:p=>`SMA ${p.length}` },
+  ema:  { name:"EMA", desc:"Exponenciální klouzavý průměr", overlay:true, def:{ length:20, dash:false }, color:"#ff8a65",
+          calc:(b,p)=>[{ data: ema(b.map(x=>x.close), p.length), dashed:p.dash }], label:p=>`EMA ${p.length}` },
   bb:   { name:"Bollinger Bands", desc:"Pásma volatility", overlay:true, def:{ length:20, mult:2 }, color:"#4dd0e1",
           calc:(b,p)=>{ const c = b.map(x=>x.close), m = sma(c, p.length), sd = stdev(c, p.length, m);
             return [{ data:m, dim:true }, { data:m.map((x,i)=>x==null?null:x+p.mult*sd[i]) }, { data:m.map((x,i)=>x==null?null:x-p.mult*sd[i]) }]; },
@@ -446,7 +457,7 @@ const IND = {
           calc:b=>{ let o = 0; return [{ data:b.map((x,i)=>{ if (i>0){ if (x.close>b[i-1].close) o += x.volume||0; else if (x.close<b[i-1].close) o -= x.volume||0; } return o; }) }]; },
           label:()=>"OBV" },
 };
-const PARAM_LABEL = { length:"Délka", mult:"Násobek", fast:"Rychlá", slow:"Pomalá", signal:"Signál", k:"%K", smooth:"Vyhlazení", d:"%D", ma:"Průměr (0 = vyp.)", pct:"v %" };
+const PARAM_LABEL = { length:"Délka", mult:"Násobek", fast:"Rychlá", slow:"Pomalá", signal:"Signál", k:"%K", smooth:"Vyhlazení", d:"%D", ma:"Průměr (0 = vyp.)", pct:"v %", dash:"čárkovaně" };
 const paramsOf = ind => ({ ...(IND[ind.type] || {}).def, ...ind.p }); // fill in settings added in newer versions
 
 // ================= Data =================
@@ -612,7 +623,7 @@ function drawChart(){
         s = { dataByIndex: i => part.data[i] == null ? null : { value: part.data[i] } }; // value only, not drawn
         vals.push({ s, color: "#9aa1b2", suffix: part.suffix });
       } else {
-        s = chart.addSeries(LC.LineSeries, { color: part.color || color, lineWidth: part.width || (part.dim ? 1 : 2), lineStyle: part.dim ? 2 : 0,
+        s = chart.addSeries(LC.LineSeries, { color: part.color || color, lineWidth: part.width || (part.dim || part.dashed ? 1 : 2), lineStyle: part.dim || part.dashed ? 2 : 0,
           priceLineVisible:false, lastValueVisible: !def.overlay || !part.dim, crosshairMarkerVisible:false }, target);
         s.setData(lineData(part.data));
         vals.push({ s, color: part.color || color, suffix: part.suffix });
@@ -1195,11 +1206,31 @@ function sectionMenu(sec, anchor){
 }
 $("addSec").onclick = () => { const n = prompt("Název nové sekce:"); if (n && n.trim()){ sections.push({ id: "s" + Date.now(), name: n.trim(), open: true, items: [] }); save(); renderList(); } };
 
-function select(full){
+// defer = true while swiping: update the header right away, but only load the chart (1 API credit)
+// once the user stops on a stock for a moment, so flicking past stocks costs nothing.
+let selTimer = null;
+function select(full, defer){
   current = full; save(); bars = []; $("symInput").value = symOf(full)[1];
-  loadDrawings(); renderList(); renderInfo(); renderChart(); mergeQuote();
+  loadDrawings(); renderList(); renderInfo();
+  clearTimeout(selTimer);
+  if (defer){
+    if (chart){ chart.remove(); chart = null; mainSeries = null; $("legend").innerHTML = ""; $("draw").innerHTML = ""; }
+    showMsg("…");
+    selTimer = setTimeout(() => { renderChart(); mergeQuote(); }, 700);
+  } else { renderChart(); mergeQuote(); }
   if (mobile()) showChartPage();
 }
+
+// iPhone home-screen apps can report a viewport shorter than the screen (an empty strip at the bottom).
+// Use the real screen height there and shift bottom-anchored bars by the difference.
+function fixHeight(){
+  const standalone = navigator.standalone || matchMedia("(display-mode: standalone)").matches;
+  let h = innerHeight;
+  if (standalone && /iPhone|iPod/.test(navigator.userAgent) && matchMedia("(orientation: portrait)").matches) h = Math.max(h, screen.height);
+  document.documentElement.style.setProperty("--appH", h + "px");
+  document.documentElement.style.setProperty("--gap", (h - innerHeight) + "px");
+}
+fixHeight(); addEventListener("resize", fixHeight); addEventListener("orientationchange", () => setTimeout(fixHeight, 300));
 
 // ================= Phone layout: list page <-> chart page, bottom sheets =================
 function showChartPage(){
@@ -1234,7 +1265,7 @@ function stepSymbol(dir){
   let i = all.indexOf(current);
   i = i < 0 ? 0 : (i + dir + all.length) % all.length;
   ["mSymBtn", "mHead"].forEach(id => { const el = $(id); el.classList.remove("slideL", "slideR"); void el.offsetWidth; el.classList.add(dir > 0 ? "slideL" : "slideR"); });
-  select(all[i]);
+  select(all[i], true);
 }
 function onSwipe(el, left, right){
   let s = null;
@@ -1262,16 +1293,41 @@ function chip(g, html, on, fn, extra){ const c = document.createElement("button"
 const iconSvg = id => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">${ICON[id]}</svg>`;
 
 $("mSymBtn").onclick = () => { if (Date.now() - ($("mSymBtn")._swiped || 0) < 500) return; openSymSheet(); };
+// Symbol panel: timeframe + the whole list with prices (free quotes) to jump straight to any stock
 const openSymSheet = () => openSheet(b => {
-  sheetH(b, "Symbol");
-  const row = document.createElement("div"); row.className = "symRow";
-  row.innerHTML = `<input id="mSymIn" placeholder="Ticker, např. TSLA nebo NASDAQ:TSLA" autocomplete="off" autocapitalize="characters"><button class="primary">Otevřít</button>`;
-  b.appendChild(row);
-  const go = () => { let v = $("mSymIn").value.trim().toUpperCase(); if (!v) return; if (!v.includes(":")) v = list.find(x => x.endsWith(":" + v)) || v; closeSheet(); select(v); loadQuotes(); };
-  row.querySelector("button").onclick = go; $("mSymIn").onkeydown = e => { if (e.key === "Enter") go(); };
   sheetH(b, "Časový rámec");
   const g = sheetGrid(b);
   TF.forEach(([v, label]) => chip(g, label, v === interval, () => { interval = v; save(); renderTf(); bars = []; renderChart(); renderMobile(); closeSheet(); }));
+  sheetH(b, "Akcie");
+  const row = document.createElement("div"); row.className = "symRow";
+  row.innerHTML = `<input id="mSymIn" placeholder="Hledat v seznamu nebo zadat ticker" autocomplete="off" autocapitalize="characters"><button class="primary">Otevřít</button>`;
+  b.appendChild(row);
+  const box = document.createElement("div"); box.className = "symList"; b.appendChild(box);
+  const open = v => { closeSheet(); select(v); loadQuotes(); };
+  const draw = () => {
+    const f = $("mSymIn").value.trim().toUpperCase();
+    box.innerHTML = "";
+    sections.forEach(sec => {
+      const items = sec.items.filter(full => !f || full.includes(f) || ((quotes[full] || {}).description || "").toUpperCase().includes(f));
+      if (!items.length) return;
+      const h = document.createElement("div"); h.className = "slSec"; h.textContent = sec.name; box.appendChild(h);
+      items.forEach(full => {
+        const q = quotes[full], sym = symOf(full)[1];
+        const r = document.createElement("button"); r.className = "slRow" + (full === current ? " on" : "");
+        r.innerHTML = `${logoHtml(full)}<span class="n"><b>${esc(sym)}</b><small>${esc(q && q.description || "")}</small></span>
+          <span class="v">${q && q.close != null ? `${fmtP(q, q.close)}<small class="${cls(q.change)}">${sign(q.change)}%</small>` : ""}</span>`;
+        r.onclick = () => open(full);
+        box.appendChild(r);
+      });
+    });
+    if (!box.children.length) box.innerHTML = `<p style="color:var(--muted);margin:10px 2px">V seznamu není. Stiskni „Otevřít“ pro ${esc(f)}.</p>`;
+  };
+  const go = () => { let v = $("mSymIn").value.trim().toUpperCase(); if (!v) return; if (!v.includes(":")) v = list.find(x => x.endsWith(":" + v)) || v; open(v); };
+  row.querySelector("button").onclick = go;
+  $("mSymIn").onkeydown = e => { if (e.key === "Enter") go(); };
+  $("mSymIn").oninput = draw;
+  draw();
+  requestAnimationFrame(() => { const on = box.querySelector(".on"); if (on) on.scrollIntoView({ block:"center" }); });
 });
 $("mDraw").onclick = () => openSheet(b => {
   sheetH(b, "Kreslení");
