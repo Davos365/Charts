@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Můj graf</title>
+<meta name="theme-color" content="#161a23">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Můj graf">
+<style>
+  :root { --bg:#0f1117; --panel:#161a23; --line:#262b38; --text:#d6d9e0; --muted:#7d8496; --accent:#3d7bfd; --down:#ef5350; }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; overscroll-behavior:none; }
+  .app { display:grid; grid-template-columns:1fr 300px; grid-template-rows:auto 1fr; height:100vh; height:100dvh; }
+  header { grid-column:1/3; display:flex; align-items:center; gap:10px; padding:8px 14px; padding-top:calc(8px + env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--panel); }
+  header h1 { font-size:15px; margin:0; font-weight:600; white-space:nowrap; display:flex; align-items:center; gap:8px; }
+  header h1 img { width:22px; height:22px; border-radius:5px; }
+  .tf { display:flex; gap:2px; margin-left:8px; overflow-x:auto; scrollbar-width:none; }
+  .tf::-webkit-scrollbar { display:none; }
+  .tf button, .menu { background:none; border:0; color:var(--muted); padding:5px 9px; border-radius:4px; cursor:pointer; font:inherit; white-space:nowrap; }
+  .tf button:hover, .tf button.on { color:var(--text); background:var(--line); }
+  .menu { display:none; margin-left:auto; font-size:20px; padding:2px 10px; color:var(--text); }
+  #chart { min-width:0; min-height:0; }
+  aside { border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  aside h2 { font-size:13px; margin:0; padding:12px 14px 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.05em; display:flex; justify-content:space-between; align-items:center; }
+  .close { display:none; background:none; border:0; color:var(--text); font-size:22px; cursor:pointer; }
+  .add { display:flex; gap:6px; padding:0 14px 10px; }
+  .add input { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:8px; border-radius:4px; font:inherit; font-size:16px; }
+  .add button { background:var(--accent); color:#fff; border:0; border-radius:4px; padding:0 12px; cursor:pointer; font:inherit; }
+  ul { list-style:none; margin:0; padding:0; overflow:auto; }
+  li { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; cursor:pointer; border-left:2px solid transparent; }
+  li:hover, li.on { background:#1c2130; }
+  li.on { border-left-color:var(--accent); }
+  li .sym { font-weight:600; }
+  li .ex { color:var(--muted); font-size:12px; margin-left:6px; }
+  li .x { background:none; border:0; color:var(--muted); cursor:pointer; font-size:18px; visibility:hidden; }
+  li:hover .x { visibility:visible; }
+  li .x:hover { color:var(--down); }
+  #info { border-top:1px solid var(--line); margin-top:auto; min-height:190px; }
+  .hint { color:var(--muted); font-size:12px; padding:8px 14px calc(12px + env(safe-area-inset-bottom)); }
+  .shade { display:none; }
+
+  @media (max-width: 760px) {
+    .app { grid-template-columns:1fr; }
+    header { grid-column:1; padding-left:10px; padding-right:6px; }
+    header h1 span { display:none; }
+    .menu, .close { display:block; }
+    li .x { visibility:visible; }
+    aside { position:fixed; top:0; right:0; bottom:0; width:min(86vw,340px); z-index:20; transform:translateX(100%); transition:transform .2s; padding-top:env(safe-area-inset-top); border-left:1px solid var(--line); }
+    body.open aside { transform:none; }
+    body.open .shade { display:block; position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:10; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <header>
+    <h1><img src="icons/icon-192.png" alt=""><span>Můj graf</span></h1>
+    <div class="tf" id="tf"></div>
+    <button class="menu" id="menu" title="Watchlist">☰</button>
+  </header>
+  <div id="chart"></div>
+  <aside>
+    <h2>Watchlist <button class="close" id="close">×</button></h2>
+    <form class="add" id="addForm">
+      <input id="addInput" placeholder="Přidat, např. NASDAQ:TSLA" autocomplete="off" autocapitalize="characters">
+      <button type="submit">+</button>
+    </form>
+    <ul id="list"></ul>
+    <div id="info"></div>
+    <div class="hint">Data: widget TradingView. Seznam se ukládá v tomto zařízení.</div>
+  </aside>
+</div>
+<div class="shade" id="shade"></div>
+
+<script src="https://s3.tradingview.com/tv.js"></script>
+<script>
+const DEFAULT = ["NASDAQ:AMZN","NYSE:UBER","NYSE:NU","NASDAQ:AMD","TSX:CSU","NASDAQ:ASML","NASDAQ:GOOGL","NASDAQ:META","NYSE:SPGI","NASDAQ:BKNG"];
+const TF = [["1","1m"],["5","5m"],["15","15m"],["60","1h"],["240","4h"],["D","D"],["W","W"],["M","M"]];
+let list = JSON.parse(localStorage.getItem("wl") || "null") || DEFAULT;
+let current = localStorage.getItem("cur") || "NASDAQ:AMD";
+let interval = localStorage.getItem("tf") || "D";
+const mobile = () => matchMedia("(max-width: 760px)").matches;
+
+function save(){ localStorage.setItem("wl", JSON.stringify(list)); localStorage.setItem("cur", current); localStorage.setItem("tf", interval); }
+function drawer(open){ document.body.classList.toggle("open", open); }
+
+function renderChart(){
+  document.getElementById("chart").innerHTML = '<div id="tvc" style="height:100%"></div>';
+  if (!window.TradingView) { document.getElementById("tvc").innerHTML = '<p style="padding:20px;color:#7d8496">Graf se nenačetl – zkontroluj připojení k internetu.</p>'; return; }
+  new TradingView.widget({
+    container_id: "tvc", autosize: true, symbol: current, interval,
+    timezone: "Europe/Prague", theme: "dark", style: "1", locale: "cs",
+    allow_symbol_change: true, hide_side_toolbar: mobile(), withdateranges: !mobile(),
+    studies: [
+      { id: "MASimple@tv-basicstudies", inputs: { length: 50 } },
+      { id: "MASimple@tv-basicstudies", inputs: { length: 200 } },
+      { id: "RSI@tv-basicstudies", inputs: { length: 14 } }
+    ]
+  });
+  renderInfo();
+}
+
+function renderInfo(){
+  const box = document.getElementById("info");
+  box.innerHTML = "";
+  const c = document.createElement("div");
+  c.className = "tradingview-widget-container";
+  c.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
+  const s = document.createElement("script");
+  s.src = "https://s3.tradingview.com/external-embedding/embed-widget-symbol-info.js";
+  s.async = true;
+  s.textContent = JSON.stringify({ symbol: current, width: "100%", locale: "cs", colorTheme: "dark", isTransparent: true });
+  c.appendChild(s);
+  box.appendChild(c);
+}
+
+function renderList(){
+  const ul = document.getElementById("list");
+  ul.innerHTML = "";
+  list.forEach(full => {
+    const [ex, sym] = full.includes(":") ? full.split(":") : ["", full];
+    const li = document.createElement("li");
+    if (full === current) li.className = "on";
+    li.innerHTML = `<span><span class="sym"></span><span class="ex"></span></span><button class="x" title="Odebrat">×</button>`;
+    li.querySelector(".sym").textContent = sym;
+    li.querySelector(".ex").textContent = ex;
+    li.onclick = () => { current = full; save(); renderList(); renderChart(); if (mobile()) drawer(false); };
+    li.querySelector(".x").onclick = e => { e.stopPropagation(); list = list.filter(x => x !== full); save(); renderList(); };
+    ul.appendChild(li);
+  });
+}
+
+function renderTf(){
+  const box = document.getElementById("tf");
+  box.innerHTML = "";
+  TF.forEach(([v, label]) => {
+    const b = document.createElement("button");
+    b.textContent = label;
+    if (v === interval) b.className = "on";
+    b.onclick = () => { interval = v; save(); renderTf(); renderChart(); };
+    box.appendChild(b);
+  });
+}
+
+document.getElementById("addForm").onsubmit = e => {
+  e.preventDefault();
+  const inp = document.getElementById("addInput");
+  const v = inp.value.trim().toUpperCase();
+  if (v && !list.includes(v)) { list.push(v); current = v; save(); renderList(); renderChart(); }
+  inp.value = ""; inp.blur();
+};
+document.getElementById("menu").onclick = () => drawer(true);
+document.getElementById("close").onclick = () => drawer(false);
+document.getElementById("shade").onclick = () => drawer(false);
+
+let wasMobile = mobile();
+addEventListener("resize", () => { if (mobile() !== wasMobile) { wasMobile = mobile(); drawer(false); renderChart(); } });
+
+renderTf(); renderList(); renderChart();
+
+if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
