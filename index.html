@@ -107,8 +107,8 @@
   #list .q .ext { font-size:11px; color:var(--muted); }
   .x { background:none; border:0; color:var(--muted); cursor:pointer; font-size:18px; }
   .dots { background:none; border:0; color:var(--muted); cursor:pointer; font-size:16px; padding:0 4px; line-height:1; }
-  #list li.row .dots { visibility:hidden; }
-  #list li.row:hover .dots { visibility:visible; }
+  #list li.row .dots { opacity:.35; }
+  #list li.row:hover .dots { opacity:1; }
   .dots:hover { color:var(--text); }
   .x:hover { color:var(--down); }
   .pop { position:fixed; z-index:50; background:var(--panel); border:1px solid var(--line); border-radius:6px; box-shadow:0 8px 24px #000a; padding:4px; min-width:190px; }
@@ -1206,6 +1206,7 @@ function renderList(){
         <button class="dots" title="Možnosti">⋯</button>`;
       li.onclick = () => select(full);
       li.querySelector(".dots").onclick = e => { e.stopPropagation(); itemMenu(full, sec, e.currentTarget); };
+      li.oncontextmenu = e => { e.preventDefault(); itemMenu(full, sec, li.querySelector(".dots")); };
       li.draggable = !mobile();
       li.ondragstart = e => { dragItem = { full, from: sec }; e.dataTransfer.effectAllowed = "move"; };
       li.ondragend = () => { dragItem = null; };
