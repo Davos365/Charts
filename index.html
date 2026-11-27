@@ -337,8 +337,17 @@ const IND = {
             if (d !== day){ day = d; pv = 0; vv = 0; } const tp = (x.high+x.low+x.close)/3; pv += tp*(x.volume||0); vv += (x.volume||0); return vv ? pv/vv : null; }) }]; },
           label:()=>"VWAP" },
   vol:  { name:"Objem", desc:"Objem obchodů", overlay:true, def:{}, label:()=>"Objem" },
-  rsi:  { name:"RSI", desc:"Index relativní síly", def:{ length:14 }, color:"#9c7bff", levels:[70,30],
-          calc:(b,p)=>[{ data: rsi(b.map(x=>x.close), p.length) }], label:p=>`RSI ${p.length}` },
+  rsi:  { name:"RSI", desc:"Index relativní síly + průměr", def:{ length:14, ma:14 }, color:"#9c7bff", levels:[70,50,30],
+          calc:(b,p)=>{ const r = rsi(b.map(x=>x.close), p.length);
+            const parts = [
+              { kind:"band", lo:30, hi:70, color:"#7e57c2" },          // shaded 30–70 channel
+              { kind:"zone", base:70, data:r, above:true },           // green fill when overbought
+              { kind:"zone", base:30, data:r, above:false },          // red fill when oversold
+              { data:r, value:true },
+            ];
+            if (p.ma > 0) parts.push({ data: smaN(r, p.ma), color:"#e0b84a", width:1, value:true });
+            return parts; },
+          label:p=>`RSI ${p.length}` },
   macd: { name:"MACD", desc:"Konvergence/divergence průměrů", def:{ fast:12, slow:26, signal:9 }, color:"#3d7bfd",
           calc:(b,p)=>{ const c = b.map(x=>x.close), f = ema(c,p.fast), s = ema(c,p.slow); const m = f.map((x,i)=>x==null||s[i]==null?null:x-s[i]);
             const sig = ema(m, p.signal); return [{ hist:true, data:m.map((x,i)=>x==null||sig[i]==null?null:x-sig[i]) }, { data:m }, { data:sig, color:"#ff8a65" }]; },
@@ -348,14 +357,19 @@ const IND = {
             const raw = b.map((x,i)=>hh[i]==null?null:(hh[i]===ll[i]?50:(x.close-ll[i])/(hh[i]-ll[i])*100));
             const k = smaN(raw, p.smooth), d = smaN(k, p.d); return [{ data:k }, { data:d, color:"#ff8a65" }]; },
           label:p=>`Stoch ${p.k} ${p.smooth} ${p.d}` },
-  atr:  { name:"ATR", desc:"Průměrné skutečné rozpětí", def:{ length:14 }, color:"#e0b84a",
-          calc:(b,p)=>{ const tr = b.map((x,i)=>i===0?x.high-x.low:Math.max(x.high-x.low, Math.abs(x.high-b[i-1].close), Math.abs(x.low-b[i-1].close))); return [{ data:wilder(tr, p.length) }]; },
-          label:p=>`ATR ${p.length}` },
+  atr:  { name:"ATR", desc:"Průměrné denní rozpětí (v % nebo v měně)", def:{ length:14, pct:true }, color:"#e0b84a",
+          calc:(b,p)=>{ const tr = b.map((x,i)=>i===0?x.high-x.low:Math.max(x.high-x.low, Math.abs(x.high-b[i-1].close), Math.abs(x.low-b[i-1].close)));
+            const a = wilder(tr, p.length);
+            // In % mode the line is ATR / close; the money value is still shown next to the label
+            return p.pct ? [{ data:a.map((v,i)=>v==null?null:v/b[i].close*100), value:true, suffix:" %" }, { data:a, hidden:true, value:true, suffix:"CUR" }]
+                         : [{ data:a, value:true }]; },
+          label:p=>`ATR ${p.length}${p.pct ? " %" : ""}` },
   obv:  { name:"OBV", desc:"On-balance volume", def:{}, color:"#4dd0e1",
           calc:b=>{ let o = 0; return [{ data:b.map((x,i)=>{ if (i>0){ if (x.close>b[i-1].close) o += x.volume||0; else if (x.close<b[i-1].close) o -= x.volume||0; } return o; }) }]; },
           label:()=>"OBV" },
 };
-const PARAM_LABEL = { length:"Délka", mult:"Násobek", fast:"Rychlá", slow:"Pomalá", signal:"Signál", k:"%K", smooth:"Vyhlazení", d:"%D" };
+const PARAM_LABEL = { length:"Délka", mult:"Násobek", fast:"Rychlá", slow:"Pomalá", signal:"Signál", k:"%K", smooth:"Vyhlazení", d:"%D", ma:"Průměr (0 = vyp.)", pct:"v %" };
+const paramsOf = ind => ({ ...(IND[ind.type] || {}).def, ...ind.p }); // fill in settings added in newer versions
 
 // ================= Data =================
 const cache = {};       // key -> { at, bars }
@@ -491,30 +505,54 @@ function drawChart(){
       continue;
     }
     const target = def.overlay ? 0 : ++pane;
-    const parts = def.calc(bars, ind.p);
+    const p = paramsOf(ind);
+    const parts = def.calc(bars, p);
     const color = ind.color || def.color;
+    const quiet = { priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false };
+    const vals = []; // series whose values are shown next to the label
     const ser = parts.map(part => {
       let s;
-      if (part.hist){
+      const lineData = d => bars.map((b,i)=>d[i]==null?{ time:b.time }:{ time:b.time, value:d[i] });
+      if (part.kind === "band"){
+        // Shaded channel: area at the upper level, then an area in the background colour at the lower level
+        const hi = chart.addSeries(LC.AreaSeries, { ...quiet, lineVisible:false, lineColor:"transparent", topColor: part.color + "26", bottomColor: part.color + "26" }, target);
+        hi.setData(bars.map(b => ({ time:b.time, value:part.hi })));
+        s = chart.addSeries(LC.AreaSeries, { ...quiet, lineVisible:false, lineColor:"transparent", topColor:"#0f1117", bottomColor:"#0f1117" }, target);
+        s.setData(bars.map(b => ({ time:b.time, value:part.lo })));
+      } else if (part.kind === "zone"){
+        const on1 = part.above ? "#26a69a77" : "#ef535777", on2 = part.above ? "#26a69a10" : "#ef535010", off = "rgba(0,0,0,0)";
+        s = chart.addSeries(LC.BaselineSeries, { ...quiet, baseValue:{ type:"price", price:part.base }, lineVisible:false,
+          topLineColor:off, bottomLineColor:off,
+          topFillColor1: part.above ? on1 : off, topFillColor2: part.above ? on2 : off,
+          bottomFillColor1: part.above ? off : on2, bottomFillColor2: part.above ? off : on1 }, target);
+        s.setData(lineData(part.data));
+      } else if (part.hist){
         s = chart.addSeries(LC.HistogramSeries, { priceLineVisible:false, lastValueVisible:false }, target);
         s.setData(bars.map((b,i)=>part.data[i]==null?{ time:b.time }:{ time:b.time, value:part.data[i], color: part.data[i] >= 0 ? "#26a69a88" : "#ef535088" }));
+        vals.push({ s, color: "#9aa1b2" });
+      } else if (part.hidden){
+        s = { dataByIndex: i => part.data[i] == null ? null : { value: part.data[i] } }; // value only, not drawn
+        vals.push({ s, color: "#9aa1b2", suffix: part.suffix });
       } else {
-        s = chart.addSeries(LC.LineSeries, { color: part.color || color, lineWidth: part.dim ? 1 : 2, lineStyle: part.dim ? 2 : 0,
+        s = chart.addSeries(LC.LineSeries, { color: part.color || color, lineWidth: part.width || (part.dim ? 1 : 2), lineStyle: part.dim ? 2 : 0,
           priceLineVisible:false, lastValueVisible: !def.overlay || !part.dim, crosshairMarkerVisible:false }, target);
-        s.setData(bars.map((b,i)=>part.data[i]==null?{ time:b.time }:{ time:b.time, value:part.data[i] }));
+        s.setData(lineData(part.data));
+        vals.push({ s, color: part.color || color, suffix: part.suffix });
       }
       return s;
     });
-    (def.levels || []).forEach(l => ser[0].createPriceLine({ price:l, color:"#7d849666", lineWidth:1, lineStyle:2, axisLabelVisible:false }));
-    legendSeries.push({ ind, label: def.label(ind.p), series: ser, color, pane: target });
+    const lvlHost = ser.find(s => s.createPriceLine);
+    (def.levels || []).forEach(l => lvlHost.createPriceLine({ price:l, color: l === 50 ? "#7d849644" : "#7d849699", lineWidth:1, lineStyle: l === 50 ? 1 : 2, axisLabelVisible:false }));
+    legendSeries.push({ ind, label: def.label(p), series: ser, vals, color, pane: target });
   }
   const panes = chart.panes(), nSub = panes.length - 1;
   panes.forEach((p, i) => p.setStretchFactor(i === 0 ? Math.max(3, nSub * 1.3) : 1));
   requestAnimationFrame(() => legendSeries.filter(L => L.pane).forEach(L => {
     const el = chart && chart.panes()[L.pane] && chart.panes()[L.pane].getHTMLElement(); if (!el) return;
     el.style.position = "relative";
-    const tag = document.createElement("div"); tag.className = "paneTag"; tag.textContent = L.label; tag.style.color = L.color;
-    el.appendChild(tag);
+    const tag = document.createElement("div"); tag.className = "paneTag";
+    el.appendChild(tag); L.tag = tag;
+    renderLegend(null);
   }));
 
   if (keepRange) chart.timeScale().setVisibleLogicalRange(keepRange);
@@ -544,11 +582,11 @@ function renderLegend(p){
   const tfl = (TF.find(t => t[0] === interval) || [,""])[1];
   let h = `<div class="ttl">${esc(sym)}<small>${esc(ex)} · ${tfl}</small></div>
     <div class="row"><span class="lbl">O</span><span class="${c}">${fmt(b.open)}</span><span class="lbl">H</span><span class="${c}">${fmt(b.high)}</span><span class="lbl">L</span><span class="${c}">${fmt(b.low)}</span><span class="lbl">C</span><span class="${c}">${fmt(b.close)}</span><span class="${cls(ch)}">${sign(ch)} (${sign(chp)}%)</span></div>`;
+  const valHtml = L => L.vals.map(v => { const d = v.s.dataByIndex(i); return `<span style="color:${v.color}">${d && d.value != null ? fmt(d.value) + (v.suffix === "CUR" ? " " + ((quotes[current] && quotes[current].currency) || "") : (v.suffix || "")) : "–"}</span>`; }).join(" ");
   for (const L of legendSeries){
-    if (L.pane) continue;
+    if (L.pane){ if (L.tag) L.tag.innerHTML = `<span style="color:#9aa1b2">${esc(L.label)}</span> ${valHtml(L)}`; continue; }
     if (L.vol){ h += `<div class="row"><span class="lbl">${esc(L.label)}</span><span>${vol(b.volume)}</span></div>`; continue; }
-    const vals = L.series.map(s => { const d = s.dataByIndex(i); return d && d.value != null ? fmt(d.value) : "–"; });
-    h += `<div class="row"><span class="lbl">${esc(L.label)}</span><span style="color:${L.color}">${vals.join(" / ")}</span></div>`;
+    h += `<div class="row"><span class="lbl">${esc(L.label)}</span>${valHtml(L)}</div>`;
   }
   $("legend").innerHTML = h;
 }
@@ -884,10 +922,18 @@ function renderIndDialog(){
     const d = IND[ind.type]; if (!d) return;
     const row = document.createElement("div"); row.className = "indRow";
     row.innerHTML = `<span class="n">${esc(d.name)}</span>`;
+    const p = paramsOf(ind);
     Object.keys(d.def).forEach(k => {
       const l = document.createElement("label"); l.textContent = PARAM_LABEL[k] || k;
-      const inp = document.createElement("input"); inp.type = "number"; inp.min = k === "mult" ? "0.1" : "1"; inp.step = k === "mult" ? "0.1" : "1"; inp.value = ind.p[k];
-      inp.onchange = () => { const v = parseFloat(inp.value); if (v > 0){ ind.p[k] = k === "mult" ? v : Math.round(v); save(); drawChart(); } };
+      const inp = document.createElement("input");
+      if (typeof d.def[k] === "boolean"){
+        inp.type = "checkbox"; inp.checked = !!p[k];
+        inp.onchange = () => { ind.p[k] = inp.checked; save(); drawChart(); };
+      } else {
+        const zeroOk = k === "ma";
+        inp.type = "number"; inp.min = k === "mult" ? "0.1" : zeroOk ? "0" : "1"; inp.step = k === "mult" ? "0.1" : "1"; inp.value = p[k];
+        inp.onchange = () => { const v = parseFloat(inp.value); if (v > 0 || (zeroOk && v === 0)){ ind.p[k] = k === "mult" ? v : Math.round(v); save(); drawChart(); } };
+      }
       l.appendChild(inp); row.appendChild(l);
     });
     if (ind.type !== "vol"){
