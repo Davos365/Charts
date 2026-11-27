@@ -16,32 +16,64 @@
   :root { --bg:#0f1117; --panel:#161a23; --line:#262b38; --text:#d6d9e0; --muted:#7d8496; --accent:#3d7bfd; --up:#26a69a; --down:#ef5350; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; overscroll-behavior:none; }
-  .app { display:grid; grid-template-columns:1fr 300px; grid-template-rows:auto 1fr; height:100vh; height:100dvh; }
-  header { grid-column:1/3; display:flex; align-items:center; gap:8px; padding:8px 14px; padding-top:calc(8px + env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--panel); }
-  header h1 { font-size:15px; margin:0; font-weight:600; white-space:nowrap; display:flex; align-items:center; gap:8px; }
-  header h1 img { width:22px; height:22px; border-radius:5px; }
-  .tf { display:flex; gap:2px; margin-left:8px; overflow-x:auto; scrollbar-width:none; min-width:0; flex:0 1 auto; }
-  .tools { flex-shrink:0; }
-  .tf::-webkit-scrollbar { display:none; }
-  .btn { background:none; border:0; color:var(--muted); padding:5px 9px; border-radius:4px; cursor:pointer; font:inherit; white-space:nowrap; }
-  .btn:hover, .btn.on { color:var(--text); background:var(--line); }
-  .tools { display:flex; gap:2px; margin-left:auto; }
-  .tools .btn { color:var(--text); }
-  .menu { display:none; font-size:20px; padding:2px 10px; }
+  .app { display:grid; grid-template-columns:44px 1fr 300px; grid-template-rows:auto 1fr auto; height:100vh; height:100dvh; background:var(--bg); }
 
-  #chartWrap { position:relative; min-width:0; min-height:0; }
+  /* Top toolbar */
+  header.top { grid-column:1/4; display:flex; align-items:center; gap:6px; padding:6px 10px; padding-top:calc(6px + env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--panel); }
+  .logo { width:24px; height:24px; border-radius:5px; flex-shrink:0; }
+  .hscroll { display:flex; align-items:center; gap:2px; overflow-x:auto; scrollbar-width:none; flex:1; min-width:0; }
+  .hscroll::-webkit-scrollbar { display:none; }
+  .sep { width:1px; height:22px; background:var(--line); margin:0 6px; flex-shrink:0; }
+  .btn { background:none; border:0; color:var(--muted); padding:5px 8px; border-radius:4px; cursor:pointer; font:inherit; white-space:nowrap; display:inline-flex; align-items:center; gap:5px; flex-shrink:0; }
+  .btn:hover, .btn.on { color:var(--text); background:var(--line); }
+  .btn svg { width:18px; height:18px; }
+  .tools { display:flex; gap:2px; flex-shrink:0; }
+  .tools .btn { color:var(--text); }
+  .menu { display:none; }
+  #symInput { width:120px; padding:5px 8px; font-size:14px; font-weight:600; text-transform:uppercase; flex-shrink:0; }
+  #ctype { padding:5px 6px; font-size:13px; flex-shrink:0; }
+
+  /* Left drawing toolbar */
+  nav.left { grid-row:2/4; grid-column:1; border-right:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; align-items:center; gap:2px; padding:6px 0; overflow-y:auto; scrollbar-width:none; }
+  nav.left::-webkit-scrollbar { display:none; }
+  .lb { width:34px; height:34px; display:grid; place-items:center; background:none; border:0; color:var(--muted); border-radius:5px; cursor:pointer; flex-shrink:0; }
+  .lb svg { width:20px; height:20px; }
+  .lb:hover { color:var(--text); background:var(--line); }
+  .lb.on { color:var(--accent); background:#3d7bfd22; }
+  .lsep { width:24px; height:1px; background:var(--line); margin:4px 0; flex-shrink:0; }
+
+  /* Chart */
+  #chartWrap { grid-column:2; grid-row:2; position:relative; min-width:0; min-height:0; }
   #chart { position:absolute; inset:0; }
+  #draw { position:absolute; left:0; top:0; z-index:2; pointer-events:none; overflow:hidden; touch-action:none; }
+  #draw.drawing { pointer-events:auto; cursor:crosshair; }
+  #draw .hit { pointer-events:stroke; cursor:move; }
+  #draw .hitf { pointer-events:all; cursor:move; }
+  #draw .handle { pointer-events:all; cursor:grab; }
   #legend { position:absolute; left:10px; top:8px; z-index:3; pointer-events:none; font-size:12px; font-variant-numeric:tabular-nums; line-height:1.6; }
   #legend .ttl { font-size:14px; font-weight:600; }
   #legend .ttl small { color:var(--muted); font-weight:400; margin-left:6px; }
   #legend .row span { margin-right:8px; }
   #legend .lbl { color:var(--muted); }
   .paneTag { position:absolute; left:8px; top:3px; font-size:11px; z-index:3; pointer-events:none; opacity:.9; }
-  #msg { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); z-index:4; background:var(--bg); }
+  #msg { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); z-index:5; background:var(--bg); }
   #msg.show { display:flex; }
   #msg button { margin-top:12px; }
+  #selBar { position:absolute; top:8px; left:50%; transform:translateX(-50%); z-index:6; display:none; gap:4px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:4px 6px; box-shadow:0 4px 16px #0008; }
+  #selBar.show { display:flex; }
+  #selBar input[type=color] { width:28px; height:26px; padding:0; border:0; background:none; cursor:pointer; }
+  #hintBar { position:absolute; bottom:8px; left:50%; transform:translateX(-50%); z-index:6; display:none; background:var(--panel); border:1px solid var(--line); border-radius:6px; padding:5px 10px; font-size:12px; color:var(--muted); white-space:nowrap; }
+  #hintBar.show { display:block; }
 
-  aside { border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  /* Bottom range bar */
+  .bottom { grid-column:2; grid-row:3; display:flex; align-items:center; gap:2px; padding:3px 8px calc(3px + env(safe-area-inset-bottom)); border-top:1px solid var(--line); background:var(--panel); overflow-x:auto; scrollbar-width:none; }
+  .bottom::-webkit-scrollbar { display:none; }
+  .bottom .btn { font-size:12px; padding:3px 7px; }
+  .bottom .right { margin-left:auto; display:flex; gap:2px; align-items:center; }
+  #clock { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; margin-right:6px; white-space:nowrap; }
+
+  /* Watchlist */
+  aside { grid-column:3; grid-row:2/4; border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
   aside h2 { font-size:13px; margin:0; padding:12px 14px 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.05em; display:flex; justify-content:space-between; align-items:center; }
   .close { display:none; background:none; border:0; color:var(--text); font-size:22px; cursor:pointer; }
   .add { display:flex; gap:6px; padding:0 14px 10px; }
@@ -85,7 +117,7 @@
   /* Dialogs */
   dialog { background:var(--panel); color:var(--text); border:1px solid var(--line); border-radius:8px; padding:0; width:min(520px, 94vw); max-height:86vh; }
   dialog::backdrop { background:rgba(0,0,0,.55); }
-  dialog header { padding:12px 16px; position:sticky; top:0; }
+  dialog header { display:flex; align-items:center; padding:12px 16px; border-bottom:1px solid var(--line); }
   dialog header h3 { margin:0; font-size:16px; flex:1; }
   dialog .body { padding:14px 16px; overflow:auto; max-height:calc(86vh - 56px); }
   dialog h4 { margin:4px 0 8px; font-size:12px; color:var(--muted); text-transform:uppercase; letter-spacing:.05em; }
@@ -104,15 +136,17 @@
   ol { padding-left:20px; margin:8px 0; } ol li { margin:4px 0; }
 
   @media (max-width: 760px) {
-    .app { grid-template-columns:1fr; }
-    header { grid-column:1; padding-left:10px; padding-right:6px; gap:4px; }
-    header h1 { display:none; }
+    .app { grid-template-columns:38px 1fr; }
+    header.top { grid-column:1/3; padding-left:6px; padding-right:4px; gap:2px; }
+    .logo, .hide-m { display:none; }
+    #symInput { width:84px; }
+    .lb { width:30px; height:30px; } .lb svg { width:18px; height:18px; }
+    .btn { padding:5px 6px; }
+    .menu, .close { display:inline-flex; }
+    #list .x { visibility:visible; }
     #legend { font-size:11px; line-height:1.45; left:6px; }
     #legend .ttl { font-size:13px; }
-    .tf { margin-left:2px; }
-    .btn { padding:5px 7px; }
-    .menu, .close { display:block; }
-    #list .x { visibility:visible; }
+    #clock { display:none; }
     aside { position:fixed; top:0; right:0; bottom:0; width:min(86vw,340px); z-index:20; transform:translateX(100%); transition:transform .2s; padding-top:env(safe-area-inset-top); border-left:1px solid var(--line); }
     body.open aside { transform:none; }
     body.open .shade { display:block; position:fixed; inset:0; background:rgba(0,0,0,.5); z-index:10; }
@@ -120,21 +154,57 @@
 </style>
 </head>
 <body>
-<div class="app">
-  <header>
-    <h1><img src="icons/icon-192.png" alt=""><span>Můj graf</span></h1>
-    <div class="tf" id="tf"></div>
+<div class="app" id="app">
+  <header class="top">
+    <img class="logo" src="icons/icon-192.png" alt="">
+    <div class="hscroll">
+      <input id="symInput" autocomplete="off" spellcheck="false" autocapitalize="characters" title="Symbol – napiš ticker a stiskni Enter">
+      <div class="sep"></div>
+      <div id="tf" style="display:flex;gap:2px"></div>
+      <div class="sep"></div>
+      <select id="ctype" title="Typ grafu">
+        <option value="candles">Svíčky</option>
+        <option value="hollow">Duté svíčky</option>
+        <option value="bars">Sloupce (OHLC)</option>
+        <option value="ha">Heikin Ashi</option>
+        <option value="line">Čára</option>
+        <option value="area">Plocha</option>
+      </select>
+      <button class="btn" id="indBtn" title="Indikátory"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 15l4-5 3 3 6-8"/><path d="M13 5h3v3"/></svg><span class="hide-m">Indikátory</span></button>
+      <div class="sep"></div>
+      <button class="btn" id="shotBtn" title="Uložit obrázek grafu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><rect x="2.5" y="5.5" width="15" height="11" rx="2"/><circle cx="10" cy="11" r="3"/><path d="M7 5.5l1.2-2h3.6l1.2 2"/></svg></button>
+      <button class="btn" id="fullBtn" title="Celá obrazovka"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M3 7V3h4M13 3h4v4M17 13v4h-4M7 17H3v-4"/></svg></button>
+    </div>
     <div class="tools">
-      <button class="btn" id="indBtn" title="Indikátory">ƒx</button>
-      <button class="btn" id="setBtn" title="Nastavení">⚙</button>
-      <button class="btn menu" id="menu" title="Watchlist">☰</button>
+      <button class="btn" id="setBtn" title="Nastavení"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="10" cy="10" r="2.6"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4"/></svg></button>
+      <button class="btn menu" id="menu" title="Watchlist"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 5h14M3 10h14M3 15h14"/></svg></button>
     </div>
   </header>
+
+  <nav class="left" id="leftBar"></nav>
+
   <div id="chartWrap">
     <div id="chart"></div>
+    <svg id="draw" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="legend"></div>
+    <div id="selBar">
+      <input type="color" id="selColor" title="Barva">
+      <button class="btn" id="selText" title="Upravit text">✎</button>
+      <button class="btn" id="selDel" title="Smazat kresbu"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/></svg></button>
+    </div>
+    <div id="hintBar"></div>
     <div id="msg"></div>
   </div>
+
+  <div class="bottom" id="rangeBar">
+    <div id="ranges" style="display:flex;gap:2px"></div>
+    <div class="right">
+      <span id="clock"></span>
+      <button class="btn" id="pctBtn" title="Procentní měřítko">%</button>
+      <button class="btn" id="logBtn" title="Logaritmické měřítko">log</button>
+    </div>
+  </div>
+
   <aside>
     <h2>Watchlist <button class="close" id="close">×</button></h2>
     <form class="add" id="addForm">
@@ -143,7 +213,7 @@
     </form>
     <ul id="list"></ul>
     <div id="info"></div>
-    <div class="hint">Graf: Twelve Data · ceny v kartě: TradingView. Seznam se ukládá v tomto zařízení.</div>
+    <div class="hint">Graf: Twelve Data · ceny v kartě: TradingView. Seznam a kresby se ukládají v tomto zařízení.</div>
   </aside>
 </div>
 <div class="shade" id="shade"></div>
@@ -169,7 +239,7 @@
       <li>Vlož ho sem a ulož.</li>
     </ol>
     <div class="keyRow"><input id="keyInput" placeholder="API klíč" autocomplete="off" spellcheck="false"><button class="primary" id="keySave">Uložit</button></div>
-    <p style="margin:0;color:var(--muted);font-size:12px">Bezplatný tarif: 8 načtení za minutu, 800 za den. Grafy se ukládají do mezipaměti, takže to na běžné používání stačí.</p>
+    <p style="margin:0;color:var(--muted);font-size:12px">Bezplatný tarif: 8 načtení za minutu, 800 za den. Denní grafy se ukládají v zařízení, takže to na běžné používání stačí.</p>
   </div>
 </dialog>
 
@@ -185,6 +255,8 @@ let list = store.get("wl", DEFAULT);
 let current = store.get("cur2", localStorage.getItem("cur") || "NASDAQ:AMD");
 let interval = store.get("tf2", "1day");
 let apiKey = store.get("tdkey", "");
+let chartType = store.get("ctype", "candles");
+let scaleMode = store.get("scale", 0); // 0 normal, 1 log, 2 percent
 let inds = store.get("inds", [
   { id:1, type:"vol",  p:{} },
   { id:2, type:"sma",  p:{ length:50 },  color:"#e0b84a" },
@@ -192,7 +264,7 @@ let inds = store.get("inds", [
   { id:4, type:"rsi",  p:{ length:14 },  color:"#9c7bff" },
 ]);
 const mobile = () => matchMedia("(max-width: 760px)").matches;
-function save(){ store.set("wl", list); store.set("cur2", current); store.set("tf2", interval); store.set("inds", inds); }
+function save(){ store.set("wl", list); store.set("cur2", current); store.set("tf2", interval); store.set("inds", inds); store.set("ctype", chartType); store.set("scale", scaleMode); }
 function drawer(open){ document.body.classList.toggle("open", open); }
 const $ = id => document.getElementById(id);
 
@@ -207,8 +279,9 @@ function rsi(c, n){ const g = [0], l = [0]; for (let i = 1; i < c.length; i++){ 
   const ag = wilder(g.slice(1), n), al = wilder(l.slice(1), n);
   return [null, ...ag.map((x, i) => x == null ? null : al[i] === 0 ? 100 : 100 - 100/(1 + x/al[i]))]; }
 function rolling(v, n, fn){ return v.map((_, i) => i < n-1 ? null : fn(v.slice(i-n+1, i+1))); }
+function smaN(v, n){ const o = Array(v.length).fill(null); const start = v.findIndex(x=>x!=null); if (start < 0) return o;
+  const s = sma(v.slice(start), n); s.forEach((x,i)=>o[start+i]=x); return o; }
 
-// Indicator catalogue: overlay = drawn on price pane
 const IND = {
   sma:  { name:"SMA", desc:"Jednoduchý klouzavý průměr", overlay:true, def:{ length:20 }, color:"#e0b84a",
           calc:(b,p)=>[{ data: sma(b.map(x=>x.close), p.length) }] , label:p=>`SMA ${p.length}` },
@@ -241,14 +314,11 @@ const IND = {
           calc:b=>{ let o = 0; return [{ data:b.map((x,i)=>{ if (i>0){ if (x.close>b[i-1].close) o += x.volume||0; else if (x.close<b[i-1].close) o -= x.volume||0; } return o; }) }]; },
           label:()=>"OBV" },
 };
-// SMA that tolerates leading nulls
-function smaN(v, n){ const o = Array(v.length).fill(null); const start = v.findIndex(x=>x!=null); if (start < 0) return o;
-  const s = sma(v.slice(start), n); s.forEach((x,i)=>o[start+i]=x); return o; }
 const PARAM_LABEL = { length:"Délka", mult:"Násobek", fast:"Rychlá", slow:"Pomalá", signal:"Signál", k:"%K", smooth:"Vyhlazení", d:"%D" };
 
 // ================= Data =================
 const cache = {};       // key -> { at, bars }
-let bars = [];          // current candles: {t (unix s, UTC), time (chart time), open, high, low, close, volume}
+let bars = [];          // candles: {t (unix s, UTC), time (chart time), open, high, low, close, volume}
 
 function tdParams(full){
   const [ex, sym] = full.includes(":") ? full.split(":") : ["", full];
@@ -258,10 +328,9 @@ function tdParams(full){
 }
 const localShift = t => t - new Date(t*1000).getTimezoneOffset()*60; // show intraday in local time
 
-// Daily/weekly/monthly history is saved on the device (IndexedDB) and reused for up to 6 hours,
-// as long as it is still the same trading day in New York. The newest candle is kept current
-// from the free TradingView quote (see mergeQuote), so this saves Twelve Data credits.
-const nyDate = (ms = Date.now()) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" }); // YYYY-MM-DD
+// Daily/weekly/monthly history is saved on the device (IndexedDB) and reused for up to 6 hours within
+// the same New York trading day; the newest candle is kept current from the free TradingView quote.
+const nyDate = (ms = Date.now()) => new Date(ms).toLocaleDateString("en-CA", { timeZone: "America/New_York" });
 const DISK_TTL = 6 * 3600e3;
 const dbp = new Promise(res => {
   try { const r = indexedDB.open("mujgraf", 1); r.onupgradeneeded = () => r.result.createObjectStore("bars"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }
@@ -271,7 +340,7 @@ async function diskGet(k){ const d = await dbp; if (!d) return null;
   return new Promise(res => { try { const q = d.transaction("bars").objectStore("bars").get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch { res(null); } }); }
 async function diskSet(k, v){ const d = await dbp; if (!d) return; try { d.transaction("bars", "readwrite").objectStore("bars").put(v, k); } catch {} }
 const diskFresh = e => e && Date.now() - e.at < DISK_TTL && nyDate(e.at) === nyDate();
-let creditsUsed = 0; // Twelve Data requests made since the app was opened
+let creditsUsed = 0;
 
 async function loadBars(force){
   const key = current + "|" + interval;
@@ -288,20 +357,21 @@ async function loadBars(force){
   p.set("interval", interval); p.set("outputsize", "5000"); p.set("order", "asc"); p.set("timezone", "UTC"); p.set("apikey", apiKey);
   const r = await fetch("https://api.twelvedata.com/time_series?" + p);
   const j = await r.json();
-  if (j.status === "error" || !j.values) throw { message: j.message || "Data se nepodařilo načíst." , code: j.code };
+  if (j.status === "error" || !j.values) throw { message: j.message || "Data se nepodařilo načíst.", code: j.code };
+  const intr = INTRADAY(interval);
   const out = j.values.map(v => {
-    const intr = INTRADAY(interval);
     const t = Date.parse(intr ? v.datetime.replace(" ", "T") + "Z" : v.datetime + "T00:00:00Z") / 1000;
     return { t, time: intr ? localShift(t) : v.datetime.slice(0,10), open:+v.open, high:+v.high, low:+v.low, close:+v.close, volume: v.volume != null ? +v.volume : 0 };
   });
   cache[key] = { at: Date.now(), bars: out };
-  if (!INTRADAY(interval)) diskSet(key, cache[key]);
+  if (!intr) diskSet(key, cache[key]);
   return out;
 }
 
 // ================= Chart =================
-let chart = null, candle = null, volSeries = null, legendSeries = [];
+let chart = null, mainSeries = null, volSeries = null, legendSeries = [];
 const LC = window.LightweightCharts;
+const UP = "#26a69a", DN = "#ef5350";
 
 function showMsg(html){ const m = $("msg"); m.innerHTML = html ? `<div>${html}</div>` : ""; m.classList.toggle("show", !!html); }
 
@@ -313,14 +383,36 @@ async function renderChart(force){
     showMsg("");
   } catch (e) {
     bars = [];
-    if (chart){ chart.remove(); chart = null; }
-    $("legend").innerHTML = "";
+    if (chart){ chart.remove(); chart = null; mainSeries = null; }
+    $("legend").innerHTML = ""; $("draw").innerHTML = "";
     if (e.needKey) showMsg('Pro vlastní graf je potřeba bezplatný klíč Twelve Data.<br><button class="primary" onclick="openSettings()">Nastavit klíč</button>');
     else if (e.code === 429) showMsg("Překročen limit bezplatného tarifu (8 načtení za minutu). Zkus to za chvíli.");
     else showMsg("Graf pro " + esc(current) + " se nepodařilo načíst.<br><small>" + esc(e.message || String(e)) + "</small>");
     return;
   }
   drawChart();
+}
+
+function heikinAshi(b){ const o = []; b.forEach((x, i) => { const c = (x.open+x.high+x.low+x.close)/4; const op = i ? (o[i-1].open + o[i-1].close)/2 : (x.open+x.close)/2;
+  o.push({ time:x.time, open:op, close:c, high:Math.max(x.high, op, c), low:Math.min(x.low, op, c) }); }); return o; }
+
+function mainData(){
+  if (chartType === "line" || chartType === "area") return bars.map(b => ({ time:b.time, value:b.close }));
+  if (chartType === "ha") return heikinAshi(bars);
+  return bars.map(b => ({ time:b.time, open:b.open, high:b.high, low:b.low, close:b.close }));
+}
+function addMain(){
+  if (chartType === "line") return chart.addSeries(LC.LineSeries, { color:"#3d7bfd", lineWidth:2 });
+  if (chartType === "area") return chart.addSeries(LC.AreaSeries, { lineColor:"#3d7bfd", topColor:"#3d7bfd55", bottomColor:"#3d7bfd05", lineWidth:2 });
+  if (chartType === "bars") return chart.addSeries(LC.BarSeries, { upColor:UP, downColor:DN, thinBars:false });
+  if (chartType === "hollow") return chart.addSeries(LC.CandlestickSeries, { upColor:"rgba(0,0,0,0)", downColor:DN, borderVisible:true, borderUpColor:UP, borderDownColor:DN, wickUpColor:UP, wickDownColor:DN });
+  return chart.addSeries(LC.CandlestickSeries, { upColor:UP, downColor:DN, borderVisible:false, wickUpColor:UP, wickDownColor:DN });
+}
+function updateMain(b){
+  if (!mainSeries) return;
+  if (chartType === "ha") { mainSeries.setData(mainData()); return; }
+  if (chartType === "line" || chartType === "area") mainSeries.update({ time:b.time, value:b.close });
+  else mainSeries.update({ time:b.time, open:b.open, high:b.high, low:b.low, close:b.close });
 }
 
 function drawChart(){
@@ -331,17 +423,15 @@ function drawChart(){
     autoSize: true,
     layout: { background: { type: "solid", color: "#0f1117" }, textColor: "#9aa1b2", fontSize: 11, panes: { separatorColor: "#262b38", separatorHoverColor: "#3d7bfd33" } },
     grid: { vertLines: { color: "#1a1e29" }, horzLines: { color: "#1a1e29" } },
-    rightPriceScale: { borderColor: "#262b38" },
+    rightPriceScale: { borderColor: "#262b38", mode: scaleMode },
     timeScale: { borderColor: "#262b38", timeVisible: intr, secondsVisible: false, rightOffset: 6 },
-    crosshair: { mode: 0 },
+    crosshair: { mode: magnet ? 1 : 0 },
     localization: { locale: "cs-CZ" },
   });
   chart._sym = current + interval;
 
-  candle = chart.addSeries(LC.CandlestickSeries, {
-    upColor: "#26a69a", downColor: "#ef5350", borderVisible: false, wickUpColor: "#26a69a", wickDownColor: "#ef5350",
-  });
-  candle.setData(bars.map(b => ({ time:b.time, open:b.open, high:b.high, low:b.low, close:b.close })));
+  mainSeries = addMain();
+  mainSeries.setData(mainData());
 
   legendSeries = [];
   let pane = 0;
@@ -372,7 +462,6 @@ function drawChart(){
     (def.levels || []).forEach(l => ser[0].createPriceLine({ price:l, color:"#7d849666", lineWidth:1, lineStyle:2, axisLabelVisible:false }));
     legendSeries.push({ ind, label: def.label(ind.p), series: ser, color, pane: target });
   }
-  // Sub-panes share space evenly; price pane always keeps at least ~55 % of the height
   const panes = chart.panes(), nSub = panes.length - 1;
   panes.forEach((p, i) => p.setStretchFactor(i === 0 ? Math.max(3, nSub * 1.3) : 1));
   requestAnimationFrame(() => legendSeries.filter(L => L.pane).forEach(L => {
@@ -386,7 +475,9 @@ function drawChart(){
   else { const n = bars.length; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - (mobile() ? 90 : 180)), to: n + 6 }); }
 
   chart.subscribeCrosshairMove(p => renderLegend(p && p.time != null ? p : null));
+  chart.subscribeClick(() => { if (tool === "cursor" && !justDragged) { selectDrawing(null); } justDragged = false; });
   renderLegend(null);
+  drawVer++;
 }
 
 const fmt = (v, d = 2) => v == null || isNaN(v) ? "–" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -394,6 +485,7 @@ const sign = v => (v > 0 ? "+" : "") + fmt(v);
 const cls = v => v > 0 ? "up" : v < 0 ? "dn" : "";
 const vol = v => v == null ? "–" : v >= 1e9 ? fmt(v/1e9) + " B" : v >= 1e6 ? fmt(v/1e6) + " M" : v >= 1e3 ? fmt(v/1e3) + " K" : String(Math.round(v));
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const symOf = full => full.includes(":") ? full.split(":") : ["", full];
 
 function renderLegend(p){
   if (!chart || !bars.length) return;
@@ -402,12 +494,12 @@ function renderLegend(p){
   const b = bars[i], prev = bars[i-1];
   const ch = prev ? b.close - prev.close : 0, chp = prev ? ch / prev.close * 100 : 0;
   const c = b.close >= b.open ? "up" : "dn";
-  const [ex, sym] = current.includes(":") ? current.split(":") : ["", current];
+  const [ex, sym] = symOf(current);
   const tfl = (TF.find(t => t[0] === interval) || [,""])[1];
   let h = `<div class="ttl">${esc(sym)}<small>${esc(ex)} · ${tfl}</small></div>
     <div class="row"><span class="lbl">O</span><span class="${c}">${fmt(b.open)}</span><span class="lbl">H</span><span class="${c}">${fmt(b.high)}</span><span class="lbl">L</span><span class="${c}">${fmt(b.low)}</span><span class="lbl">C</span><span class="${c}">${fmt(b.close)}</span><span class="${cls(ch)}">${sign(ch)} (${sign(chp)}%)</span></div>`;
   for (const L of legendSeries){
-    if (L.pane) continue; // sub-pane values shown on their own axis
+    if (L.pane) continue;
     if (L.vol){ h += `<div class="row"><span class="lbl">${esc(L.label)}</span><span>${vol(b.volume)}</span></div>`; continue; }
     const vals = L.series.map(s => { const d = s.dataByIndex(i); return d && d.value != null ? fmt(d.value) : "–"; });
     h += `<div class="row"><span class="lbl">${esc(L.label)}</span><span style="color:${L.color}">${vals.join(" / ")}</span></div>`;
@@ -415,24 +507,22 @@ function renderLegend(p){
   $("legend").innerHTML = h;
 }
 
-// Keep the last daily/weekly/monthly candle in step with the live quote
+// Keep the newest candle in step with the live (free) TradingView quote
 function mergeQuote(){
   const q = quotes[current];
-  if (!q || !candle || !bars.length || INTRADAY(interval) || q.close == null) return;
+  if (!q || !mainSeries || !bars.length || INTRADAY(interval) || q.close == null) return;
   let b = bars[bars.length - 1];
-  if (Math.abs(q.close - b.close) / b.close > 0.25) return; // sanity check (different listing/currency)
+  if (Math.abs(q.close - b.close) / b.close > 0.25) return;
   const today = nyDate(), last = String(b.time);
   const inSession = q.current_session === "market" || q.current_session === "post_market";
   let changed = false;
   if (interval === "1day") {
     if (last === today) {
-      // today's candle exists: take today's open/high/low/close from the live quote
       if (q.open != null) b.open = q.open;
       b.high = Math.max(b.high, q.high ?? q.close, q.close); b.low = Math.min(b.low, q.low ?? q.close, q.close); b.close = q.close;
       if (q.volume != null) b.volume = Math.max(b.volume, q.volume);
       changed = true;
     } else if (last < today && inSession && q.open != null) {
-      // saved history ends yesterday and the market has opened: add today's candle
       b = { t: Date.parse(today + "T00:00:00Z")/1000, time: today, open: q.open, high: q.high ?? q.close, low: q.low ?? q.close, close: q.close, volume: q.volume || 0 };
       bars.push(b); drawChart(); return;
     }
@@ -442,10 +532,295 @@ function mergeQuote(){
     if (sameWeek || sameMonth) { b.close = q.close; b.high = Math.max(b.high, q.close); b.low = Math.min(b.low, q.close); changed = true; }
   }
   if (!changed) return;
-  candle.update({ time:b.time, open:b.open, high:b.high, low:b.low, close:b.close });
+  updateMain(b);
   if (volSeries) volSeries.update({ time:b.time, value:b.volume, color: b.close >= b.open ? "#26a69a55" : "#ef535055" });
   renderLegend(null);
 }
+
+// ================= Drawing tools =================
+const ICON = {
+  cursor:  '<path d="M10 3v14M3 10h14"/><circle cx="10" cy="10" r="2.2"/>',
+  trend:   '<path d="M4 16L16 4"/><circle cx="4" cy="16" r="1.8" fill="currentColor"/><circle cx="16" cy="4" r="1.8" fill="currentColor"/>',
+  ray:     '<path d="M4 15L18 5"/><circle cx="4" cy="15" r="1.8" fill="currentColor"/><circle cx="10" cy="10.7" r="1.8" fill="currentColor"/>',
+  hline:   '<path d="M2 10h16"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/>',
+  vline:   '<path d="M10 2v16"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/>',
+  rect:    '<rect x="3.5" y="5.5" width="13" height="9" rx="1"/>',
+  fib:     '<path d="M3 4h14M3 8h14M3 12h14M3 16h14" stroke-dasharray="2 1.5"/><path d="M4 16L16 4"/>',
+  measure: '<rect x="2.5" y="7" width="15" height="6" rx="1" transform="rotate(-35 10 10)"/><path d="M6 11.5l1 1.4M8.6 9.7l1 1.4M11.2 7.9l1 1.4" transform="rotate(0)"/>',
+  text:    '<path d="M4 5h12M10 5v11"/>',
+  magnet:  '<path d="M5 3v7a5 5 0 0010 0V3"/><path d="M5 6h3M12 6h3"/>',
+  eye:     '<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/>',
+  trash:   '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>',
+};
+const TOOLS = [
+  ["cursor","Kurzor"], null,
+  ["trend","Trendová čára"], ["ray","Paprsek"], ["hline","Horizontální čára"], ["vline","Vertikální čára"],
+  ["rect","Obdélník / zóna"], ["fib","Fibonacciho retracement"], ["measure","Měření"], ["text","Text"], null,
+  ["magnet","Magnet – přichytit k cenám svíček", "toggle"], ["eye","Skrýt / zobrazit kresby", "toggle"], ["trash","Smazat všechny kresby", "action"],
+];
+const POINTS = { trend:2, ray:2, hline:1, vline:1, rect:2, fib:2, measure:2, text:1 };
+const DEF_COLOR = { trend:"#3d7bfd", ray:"#3d7bfd", hline:"#e0b84a", vline:"#9aa1b2", rect:"#e0b84a", fib:"#9aa1b2", measure:"#3d7bfd", text:"#d6d9e0" };
+const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
+const FIB_COL = ["#9aa1b2","#ef5350","#ff8a65","#26a69a","#3d7bfd","#9c7bff","#9aa1b2"];
+
+let tool = "cursor", magnet = store.get("magnet", false), hideDraw = false;
+let drawings = [], selected = null, pending = null, drawVer = 0, justDragged = false;
+const loadDrawings = () => { drawings = store.get("draw:" + current, []); selected = null; pending = null; drawVer++; updateSelBar(); };
+const saveDrawings = () => { store.set("draw:" + current, drawings); drawVer++; };
+
+function renderLeftBar(){
+  const nav = $("leftBar"); nav.innerHTML = "";
+  TOOLS.forEach(t => {
+    if (!t){ const s = document.createElement("div"); s.className = "lsep"; nav.appendChild(s); return; }
+    const [id, title, kind] = t;
+    const b = document.createElement("button"); b.className = "lb"; b.title = title;
+    b.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">${ICON[id]}</svg>`;
+    if (!kind && tool === id) b.classList.add("on");
+    if (id === "magnet" && magnet) b.classList.add("on");
+    if (id === "eye" && hideDraw) b.classList.add("on");
+    b.onclick = () => {
+      if (id === "magnet"){ magnet = !magnet; store.set("magnet", magnet); if (chart) chart.applyOptions({ crosshair:{ mode: magnet ? 1 : 0 } }); }
+      else if (id === "eye"){ hideDraw = !hideDraw; $("draw").style.display = hideDraw ? "none" : ""; }
+      else if (id === "trash"){ if (drawings.length && confirm(`Smazat všechny kresby u ${symOf(current)[1]}?`)){ drawings = []; selected = null; saveDrawings(); updateSelBar(); } }
+      else setTool(id);
+      renderLeftBar();
+    };
+    nav.appendChild(b);
+  });
+}
+function setTool(id){
+  tool = id; pending = null; drawVer++;
+  $("draw").classList.toggle("drawing", tool !== "cursor");
+  const hints = { trend:"Klikni na začátek a konec čáry", ray:"Klikni na začátek a směr paprsku", hline:"Klikni na cenu", vline:"Klikni na datum",
+    rect:"Klikni na dva protilehlé rohy", fib:"Klikni na začátek a konec pohybu", measure:"Klikni na začátek a konec měření", text:"Klikni, kam napsat text" };
+  $("hintBar").textContent = (hints[tool] || "") + " · Esc = zrušit";
+  $("hintBar").classList.toggle("show", tool !== "cursor");
+  if (tool !== "cursor") selectDrawing(null);
+  renderLeftBar();
+}
+
+// Map stored points (unix time + price) to pixels and back. Times between/after candles are interpolated.
+function avgStep(){ const n = bars.length; if (n < 2) return 86400; const k = Math.min(20, n-1); return (bars[n-1].t - bars[n-1-k].t) / k; }
+function tToIdx(t){
+  const n = bars.length; if (!n) return null;
+  if (t <= bars[0].t) return (t - bars[0].t) / avgStep();
+  if (t >= bars[n-1].t) return n-1 + (t - bars[n-1].t) / avgStep();
+  let lo = 0, hi = n-1; while (hi - lo > 1){ const m = (lo+hi) >> 1; if (bars[m].t <= t) lo = m; else hi = m; }
+  return lo + (t - bars[lo].t) / (bars[hi].t - bars[lo].t);
+}
+function idxToT(i){
+  const n = bars.length;
+  if (i <= 0) return bars[0].t + i * avgStep();
+  if (i >= n-1) return bars[n-1].t + (i - (n-1)) * avgStep();
+  const lo = Math.floor(i); return bars[lo].t + (i - lo) * (bars[lo+1].t - bars[lo].t);
+}
+function toXY(pt){ const x = chart.timeScale().logicalToCoordinate(tToIdx(pt.t)); const y = mainSeries.priceToCoordinate(pt.p); return [x, y]; }
+function fromXY(x, y){
+  let i = chart.timeScale().coordinateToLogical(x), p = mainSeries.coordinateToPrice(y);
+  if (magnet){ const k = Math.round(i); const b = bars[k]; if (b){ i = k; p = [b.open, b.high, b.low, b.close].reduce((a, c) => Math.abs(c-p) < Math.abs(a-p) ? c : a); } }
+  return { t: Math.round(idxToT(i)), p };
+}
+
+function renderDrawings(W, H){
+  const svg = $("draw");
+  svg.setAttribute("width", W); svg.setAttribute("height", H);
+  svg.style.width = W + "px"; svg.style.height = H + "px";
+  let s = "";
+  const all = pending ? [...drawings, pending] : drawings;
+  for (const d of all){
+    const P = d.pts.map(toXY);
+    if (P.some(([x, y]) => x == null || y == null || isNaN(x) || isNaN(y))) continue;
+    const c = d.color, id = d.id, sel = selected === id;
+    const line = (x1,y1,x2,y2,extra="") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${sel?2.5:1.6}" ${extra}/>` +
+      `<line class="hit" data-id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="12"/>`;
+    const tag = (x, y, txt, col, anchor = "start") => `<text x="${x}" y="${y}" fill="${col}" font-size="11" text-anchor="${anchor}" font-family="system-ui,sans-serif">${esc(txt)}</text>`;
+    s += `<g>`;
+    if (d.type === "trend") s += line(P[0][0], P[0][1], P[1][0], P[1][1]);
+    else if (d.type === "ray"){
+      const [x1,y1] = P[0], [x2,y2] = P[1], dx = x2-x1, dy = y2-y1;
+      let xe = x2, ye = y2;
+      if (Math.abs(dx) > 0.01){ const k = ((dx > 0 ? W : 0) - x1) / dx; xe = x1 + dx*k; ye = y1 + dy*k; } else { ye = dy > 0 ? H : 0; }
+      s += line(x1, y1, xe, ye);
+    }
+    else if (d.type === "hline"){
+      const y = P[0][1]; s += line(0, y, W, y);
+      s += `<rect x="${W-64}" y="${y-9}" width="62" height="18" rx="3" fill="${c}"/>` + tag(W-33, y+4, fmt(d.pts[0].p), "#0f1117", "middle");
+    }
+    else if (d.type === "vline") s += line(P[0][0], 0, P[0][0], H);
+    else if (d.type === "rect"){
+      const x = Math.min(P[0][0], P[1][0]), y = Math.min(P[0][1], P[1][1]), w = Math.abs(P[1][0]-P[0][0]), h = Math.abs(P[1][1]-P[0][1]);
+      s += `<rect class="hitf" data-id="${id}" x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}33" stroke="${c}" stroke-width="${sel?2:1}"/>`;
+    }
+    else if (d.type === "fib"){
+      const x1 = Math.min(P[0][0], P[1][0]), x2 = Math.max(P[0][0], P[1][0]);
+      s += `<line x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}" stroke="${c}" stroke-dasharray="4 3" stroke-width="1"/>`;
+      s += `<line class="hit" data-id="${id}" x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}" stroke="transparent" stroke-width="12"/>`;
+      FIB.forEach((l, k) => {
+        const price = d.pts[1].p + (d.pts[0].p - d.pts[1].p) * l, y = mainSeries.priceToCoordinate(price);
+        if (y == null) return;
+        s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${FIB_COL[k]}" stroke-width="1.2"/>`;
+        s += `<line class="hit" data-id="${id}" x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="transparent" stroke-width="10"/>`;
+        s += tag(x1 + 4, y - 3, `${l} (${fmt(price)})`, FIB_COL[k]);
+      });
+    }
+    else if (d.type === "measure"){
+      const [a, b] = d.pts, up = b.p >= a.p, col = up ? UP : DN;
+      const x = Math.min(P[0][0], P[1][0]), y = Math.min(P[0][1], P[1][1]), w = Math.abs(P[1][0]-P[0][0]), h = Math.abs(P[1][1]-P[0][1]);
+      const nb = Math.round(tToIdx(b.t) - tToIdx(a.t));
+      const txt = `${sign(b.p - a.p)} (${sign((b.p - a.p) / a.p * 100)} %) · ${nb} svíček`;
+      s += `<rect class="hitf" data-id="${id}" x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}26" stroke="${col}" stroke-width="1"/>`;
+      s += `<line x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}" stroke="${col}" stroke-width="1" stroke-dasharray="4 3"/>`;
+      const lx = x + w/2, ly = up ? y - 8 : y + h + 16;
+      s += `<rect x="${lx-90}" y="${ly-13}" width="180" height="18" rx="3" fill="${col}"/>` + tag(lx, ly, txt, "#fff", "middle");
+    }
+    else if (d.type === "text"){
+      s += `<text class="hitf" data-id="${id}" x="${P[0][0]}" y="${P[0][1]}" fill="${c}" font-size="14" font-family="system-ui,sans-serif" ${sel ? 'text-decoration="underline"' : ""}>${esc(d.text || "")}</text>`;
+    }
+    if (sel) P.forEach(([x, y], k) => {
+      const hy = d.type === "vline" ? H/2 : y, hx = d.type === "hline" ? W/2 : x;
+      s += `<circle class="handle" data-id="${id}" data-pt="${k}" cx="${hx}" cy="${hy}" r="6" fill="#0f1117" stroke="${c}" stroke-width="2"/>`;
+    });
+    s += `</g>`;
+  }
+  svg.innerHTML = s;
+}
+
+let drawSig = "";
+function drawLoop(){
+  requestAnimationFrame(drawLoop);
+  if (!chart || !mainSeries || document.hidden || !bars.length) return;
+  const r = chart.timeScale().getVisibleLogicalRange();
+  const W = chart.timeScale().width(), H = chart.panes()[0].getHeight();
+  const sig = [r && r.from, r && r.to, W, H, mainSeries.priceToCoordinate(bars[bars.length-1].close), mainSeries.priceToCoordinate(bars[bars.length-1].close * 0.5), drawVer, selected].join("|");
+  if (sig === drawSig) return;
+  drawSig = sig; renderDrawings(W, H);
+}
+
+function selectDrawing(id){ selected = id; drawVer++; updateSelBar(); }
+function updateSelBar(){
+  const d = drawings.find(x => x.id === selected);
+  $("selBar").classList.toggle("show", !!d);
+  if (!d) return;
+  $("selColor").value = d.color;
+  $("selText").style.display = d.type === "text" ? "" : "none";
+}
+$("selColor").oninput = e => { const d = drawings.find(x => x.id === selected); if (d){ d.color = e.target.value; saveDrawings(); } };
+$("selDel").onclick = () => deleteSelected();
+$("selText").onclick = () => { const d = drawings.find(x => x.id === selected); if (!d) return; const t = prompt("Text:", d.text || ""); if (t != null && t.trim()){ d.text = t.trim(); saveDrawings(); } };
+function deleteSelected(){ if (selected == null) return; drawings = drawings.filter(d => d.id !== selected); selected = null; saveDrawings(); updateSelBar(); }
+
+function finishPending(){
+  const d = pending; pending = null;
+  if (d.type === "text"){ const t = prompt("Text:", ""); if (!t || !t.trim()){ setTool("cursor"); return; } d.text = t.trim(); }
+  drawings.push(d); saveDrawings(); setTool("cursor"); selectDrawing(d.id);
+}
+
+// Pointer handling on the drawing layer
+const svgEl = $("draw");
+let drag = null; // { id, pt (index or -1 for whole), start: {t,p}, orig: pts }
+const evXY = e => { const r = svgEl.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; };
+
+svgEl.addEventListener("pointerdown", e => {
+  if (!chart || !bars.length) return;
+  const [x, y] = evXY(e);
+  if (tool !== "cursor"){
+    e.preventDefault();
+    const pt = fromXY(x, y);
+    if (!pending){
+      pending = { id: Date.now(), type: tool, color: DEF_COLOR[tool], pts: POINTS[tool] === 1 ? [pt] : [pt, { ...pt }] };
+      pending._down = [x, y];
+      if (POINTS[tool] === 1) { finishPending(); return; }
+      svgEl.setPointerCapture(e.pointerId);
+    } else { pending.pts[1] = pt; finishPending(); }
+    drawVer++;
+    return;
+  }
+  const t = e.target, id = t.dataset && t.dataset.id;
+  if (!id) return;
+  e.preventDefault(); e.stopPropagation();
+  const d = drawings.find(x => String(x.id) === id); if (!d) return;
+  selectDrawing(d.id);
+  drag = { id: d.id, pt: t.dataset.pt != null ? +t.dataset.pt : -1, start: fromXY(x, y), sx: x, sy: y, orig: d.pts.map(p => ({ ...p })), moved: false };
+  svgEl.setPointerCapture(e.pointerId);
+});
+svgEl.addEventListener("pointermove", e => {
+  const [x, y] = evXY(e);
+  if (pending && pending.pts.length === 2){ pending.pts[1] = fromXY(x, y); drawVer++; return; }
+  if (!drag) return;
+  const d = drawings.find(z => z.id === drag.id); if (!d) return;
+  if (Math.hypot(x - drag.sx, y - drag.sy) > 3) drag.moved = true;
+  const now = fromXY(x, y);
+  if (drag.pt >= 0) d.pts[drag.pt] = now;
+  else {
+    const di = tToIdx(now.t) - tToIdx(drag.start.t), dp = now.p - drag.start.p;
+    d.pts = drag.orig.map(p => ({ t: Math.round(idxToT(tToIdx(p.t) + di)), p: p.p + dp }));
+  }
+  drawVer++;
+});
+svgEl.addEventListener("pointerup", e => {
+  const [x, y] = evXY(e);
+  if (pending && pending._down && Math.hypot(x - pending._down[0], y - pending._down[1]) > 8){ pending.pts[1] = fromXY(x, y); finishPending(); return; }
+  if (drag){ if (drag.moved) { saveDrawings(); justDragged = true; } drag = null; }
+});
+addEventListener("keydown", e => {
+  if (e.target.matches("input, select, textarea")) return;
+  if (e.key === "Escape"){ if (tool !== "cursor") setTool("cursor"); else selectDrawing(null); }
+  if ((e.key === "Delete" || e.key === "Backspace") && selected != null){ e.preventDefault(); deleteSelected(); }
+});
+
+// ================= Top & bottom bars =================
+function renderTf(){
+  const box = $("tf"); box.innerHTML = "";
+  TF.forEach(([v, label]) => {
+    const b = document.createElement("button"); b.className = "btn" + (v === interval ? " on" : ""); b.textContent = label;
+    b.onclick = () => { interval = v; save(); renderTf(); bars = []; renderChart(); };
+    box.appendChild(b);
+  });
+}
+$("symInput").onkeydown = e => {
+  if (e.key !== "Enter") return;
+  let v = e.target.value.trim().toUpperCase(); if (!v) return;
+  if (!v.includes(":")) v = list.find(x => x.endsWith(":" + v)) || v;
+  e.target.blur(); select(v); loadQuotes();
+};
+$("ctype").value = chartType;
+$("ctype").onchange = e => { chartType = e.target.value; save(); drawChart(); };
+$("shotBtn").onclick = async () => {
+  if (!chart) return;
+  selectDrawing(null); drawSig = ""; drawLoop();
+  const c = chart.takeScreenshot(), ctx = c.getContext("2d");
+  if (!hideDraw && drawings.length){
+    const xml = new XMLSerializer().serializeToString(svgEl);
+    const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
+    try { await img.decode(); const k = c.width / $("chart").clientWidth; ctx.drawImage(img, 0, 0, svgEl.width.baseVal.value * k, svgEl.height.baseVal.value * k); } catch {}
+  }
+  c.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `${symOf(current)[1]}-${new Date().toISOString().slice(0,10)}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
+};
+const fsEl = $("app");
+if (!fsEl.requestFullscreen) $("fullBtn").style.display = "none";
+$("fullBtn").onclick = () => document.fullscreenElement ? document.exitFullscreen() : fsEl.requestFullscreen();
+
+const RANGES = [["1M",30],["3M",91],["6M",182],["YTD","ytd"],["1R",365],["5L",1826],["Vše","all"]];
+function renderRanges(){
+  const box = $("ranges"); box.innerHTML = "";
+  RANGES.forEach(([label, days]) => {
+    const b = document.createElement("button"); b.className = "btn"; b.textContent = label;
+    b.onclick = () => {
+      if (!chart || !bars.length) return;
+      const n = bars.length; let from = 0;
+      if (days !== "all"){
+        const startT = days === "ytd" ? Date.UTC(new Date().getUTCFullYear(), 0, 1) / 1000 : bars[n-1].t - days * 86400;
+        from = Math.max(0, Math.floor(tToIdx(startT)));
+      }
+      chart.timeScale().setVisibleLogicalRange({ from, to: n + 3 });
+    };
+    box.appendChild(b);
+  });
+}
+function renderScaleBtns(){ $("logBtn").classList.toggle("on", scaleMode === 1); $("pctBtn").classList.toggle("on", scaleMode === 2); }
+$("logBtn").onclick = () => { scaleMode = scaleMode === 1 ? 0 : 1; save(); renderScaleBtns(); if (chart) chart.priceScale("right").applyOptions({ mode: scaleMode }); drawVer++; };
+$("pctBtn").onclick = () => { scaleMode = scaleMode === 2 ? 0 : 2; save(); renderScaleBtns(); if (chart) chart.priceScale("right").applyOptions({ mode: scaleMode }); drawVer++; };
+setInterval(() => { const d = new Date(); $("clock").textContent = d.toLocaleTimeString("cs-CZ") + " (" + Intl.DateTimeFormat().resolvedOptions().timeZone.split("/").pop().replace("_"," ") + ")"; }, 1000);
 
 // ================= Indicator dialog =================
 let nextId = Math.max(0, ...inds.map(i => i.id)) + 1;
@@ -497,7 +872,7 @@ const COLS = ["description","exchange","currency","sector","industry","close","c
 let quotes = {};
 
 async function loadQuotes(){
-  const tickers = [...new Set([...list, current])];
+  const tickers = [...new Set([...list, current])].filter(t => t.includes(":"));
   try {
     const r = await fetch("https://scanner.tradingview.com/global/scan", { method:"POST", body: JSON.stringify({ symbols:{ tickers }, columns: COLS }) });
     const j = await r.json();
@@ -506,7 +881,6 @@ async function loadQuotes(){
   renderList(); renderInfo(); mergeQuote();
 }
 
-// TradingView reports the current session (handles holidays/early closes); outside any session show last after-hours
 function extSession(q){
   const cs = q.current_session;
   const s = cs === "pre_market" ? "pre" : cs === "market" ? null : "post";
@@ -517,7 +891,7 @@ function renderInfo(){
   const box = $("info");
   const q = quotes[current];
   if (!q) { box.innerHTML = ""; return; }
-  const [, sym] = current.includes(":") ? current.split(":") : ["", current];
+  const [, sym] = symOf(current);
   const s = extSession(q);
   const ext = s ? `
     <div class="px2">${fmt(q[s+"market_close"])}<small>${esc(q.currency || "")}</small>
@@ -542,7 +916,7 @@ function renderList(){
   const ul = $("list");
   ul.innerHTML = "";
   list.forEach(full => {
-    const [ex, sym] = full.includes(":") ? full.split(":") : ["", full];
+    const [ex, sym] = symOf(full);
     const li = document.createElement("li");
     if (full === current) li.className = "on";
     const q = quotes[full];
@@ -558,17 +932,9 @@ function renderList(){
 }
 
 function select(full){
-  current = full; save(); bars = []; renderList(); renderInfo(); renderChart(); mergeQuote();
+  current = full; save(); bars = []; $("symInput").value = symOf(full)[1];
+  loadDrawings(); renderList(); renderInfo(); renderChart(); mergeQuote();
   if (mobile()) drawer(false);
-}
-
-function renderTf(){
-  const box = $("tf"); box.innerHTML = "";
-  TF.forEach(([v, label]) => {
-    const b = document.createElement("button"); b.className = "btn" + (v === interval ? " on" : ""); b.textContent = label;
-    b.onclick = () => { interval = v; save(); renderTf(); bars = []; renderChart(); };
-    box.appendChild(b);
-  });
 }
 
 $("addForm").onsubmit = e => {
@@ -582,7 +948,9 @@ $("menu").onclick = () => drawer(true);
 $("close").onclick = () => drawer(false);
 $("shade").onclick = () => drawer(false);
 
-renderTf(); renderList(); renderChart();
+$("symInput").value = symOf(current)[1];
+loadDrawings(); renderLeftBar(); renderTf(); renderRanges(); renderScaleBtns(); renderList(); renderChart();
+requestAnimationFrame(drawLoop);
 loadQuotes();
 setInterval(loadQuotes, 60000);
 setInterval(() => { if (!document.hidden && INTRADAY(interval)) renderChart(); }, 120000);
