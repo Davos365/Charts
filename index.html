@@ -13,7 +13,7 @@
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Můj graf">
 <style>
-  :root { --bg:#0f1117; --panel:#161a23; --line:#262b38; --text:#d6d9e0; --muted:#7d8496; --accent:#3d7bfd; --down:#ef5350; }
+  :root { --bg:#0f1117; --panel:#161a23; --line:#262b38; --text:#d6d9e0; --muted:#7d8496; --accent:#3d7bfd; --up:#26a69a; --down:#ef5350; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; overscroll-behavior:none; }
   .app { display:grid; grid-template-columns:1fr 300px; grid-template-rows:auto 1fr; height:100vh; height:100dvh; }
@@ -33,7 +33,26 @@
   .add input { flex:1; min-width:0; background:var(--bg); border:1px solid var(--line); color:var(--text); padding:8px; border-radius:4px; font:inherit; font-size:16px; }
   .add button { background:var(--accent); color:#fff; border:0; border-radius:4px; padding:0 12px; cursor:pointer; font:inherit; }
   ul { list-style:none; margin:0; padding:0; overflow:auto; }
-  li { display:flex; align-items:center; justify-content:space-between; padding:10px 14px; cursor:pointer; border-left:2px solid transparent; }
+  li { display:flex; align-items:center; gap:8px; padding:8px 8px 8px 14px; cursor:pointer; border-left:2px solid transparent; }
+  li .name { flex:1; min-width:0; }
+  li .q { text-align:right; font-variant-numeric:tabular-nums; font-size:13px; line-height:1.3; }
+  li .q .chg { margin-left:8px; display:inline-block; min-width:58px; }
+  li .q .ext { font-size:11px; color:var(--muted); }
+  .up { color:var(--up); } .dn { color:var(--down); }
+  .card { padding:12px 14px; font-variant-numeric:tabular-nums; }
+  .card .t { font-size:18px; font-weight:700; }
+  .card .d { color:var(--muted); font-size:12px; margin-top:2px; }
+  .card .px { font-size:28px; font-weight:600; margin-top:10px; }
+  .card .px small, .card .px2 small { font-size:12px; color:var(--muted); font-weight:400; margin:0 6px 0 3px; }
+  .card .px span { font-size:16px; }
+  .card .px2 { font-size:20px; font-weight:600; margin-top:10px; }
+  .card .px2 span { font-size:14px; }
+  .card .when { color:var(--muted); font-size:12px; }
+  .card .sess { color:#9c7bff; }
+  .card .vol { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin-top:12px; }
+  .card .vol b { display:block; color:var(--text); font-weight:500; }
+  .card .bar { height:4px; background:#2bb5c8; border-radius:2px; margin-top:4px; overflow:hidden; }
+  .card .bar i { display:block; height:100%; background:var(--accent); }
   li:hover, li.on { background:#1c2130; }
   li.on { border-left-color:var(--accent); }
   li .sym { font-weight:600; }
@@ -41,7 +60,7 @@
   li .x { background:none; border:0; color:var(--muted); cursor:pointer; font-size:18px; visibility:hidden; }
   li:hover .x { visibility:visible; }
   li .x:hover { color:var(--down); }
-  #info { border-top:1px solid var(--line); margin-top:auto; min-height:190px; }
+  #info { border-top:1px solid var(--line); margin-top:auto; }
   .hint { color:var(--muted); font-size:12px; padding:8px 14px calc(12px + env(safe-area-inset-bottom)); }
   .shade { display:none; }
 
@@ -73,7 +92,7 @@
     </form>
     <ul id="list"></ul>
     <div id="info"></div>
-    <div class="hint">Data: widget TradingView. Seznam se ukládá v tomto zařízení.</div>
+    <div class="hint">Data: TradingView, ceny se obnovují každou minutu. Seznam se ukládá v tomto zařízení.</div>
   </aside>
 </div>
 <div class="shade" id="shade"></div>
@@ -106,18 +125,65 @@ function renderChart(){
   renderInfo();
 }
 
+// ---- Quotes (incl. pre-market / post-market) from TradingView's public scanner ----
+const COLS = ["description","exchange","currency","sector","industry","close","change","change_abs",
+  "premarket_close","premarket_change","premarket_change_abs",
+  "postmarket_close","postmarket_change","postmarket_change_abs",
+  "volume","average_volume_30d_calc","update_mode","current_session"];
+let quotes = {};
+
+async function loadQuotes(){
+  const tickers = [...new Set([...list, current])];
+  try {
+    const r = await fetch("https://scanner.tradingview.com/global/scan", {
+      method: "POST", body: JSON.stringify({ symbols: { tickers }, columns: COLS })
+    });
+    const j = await r.json();
+    j.data.forEach(row => { const q = {}; COLS.forEach((c, i) => q[c] = row.d[i]); quotes[row.s] = q; });
+  } catch (e) { /* offline: keep last values */ }
+  renderList(); renderInfo();
+}
+
+const fmt = (v, d = 2) => v == null ? "–" : v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const sign = v => (v > 0 ? "+" : "") + fmt(v);
+const cls = v => v > 0 ? "up" : v < 0 ? "dn" : "";
+const vol = v => v == null ? "–" : v >= 1e9 ? fmt(v/1e9) + " B" : v >= 1e6 ? fmt(v/1e6) + " M" : v >= 1e3 ? fmt(v/1e3) + " K" : String(v);
+
+// Which extended session to show: TradingView reports the exchange's current session
+// (handles holidays and early closes). Outside any session, show the last after-hours.
+function extSession(q){
+  const cs = q.current_session;
+  let s = cs === "pre_market" ? "pre" : cs === "market" ? null : "post";
+  if (s && q[s + "market_close"] == null) return null;
+  return s;
+}
+
 function renderInfo(){
   const box = document.getElementById("info");
-  box.innerHTML = "";
-  const c = document.createElement("div");
-  c.className = "tradingview-widget-container";
-  c.innerHTML = '<div class="tradingview-widget-container__widget"></div>';
-  const s = document.createElement("script");
-  s.src = "https://s3.tradingview.com/external-embedding/embed-widget-symbol-info.js";
-  s.async = true;
-  s.textContent = JSON.stringify({ symbol: current, width: "100%", locale: "cs", colorTheme: "dark", isTransparent: true });
-  c.appendChild(s);
-  box.appendChild(c);
+  const q = quotes[current];
+  if (!q) { box.innerHTML = ""; return; }
+  const [, sym] = current.includes(":") ? current.split(":") : ["", current];
+  const s = extSession(q);
+  const ext = s ? `
+    <div class="px2">${fmt(q[s+"market_close"])}<small>${q.currency || ""}</small>
+      <span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change_abs"])} ${sign(q[s+"market_change"])}%</span></div>
+    <div class="when"><span class="sess">${s === "pre" ? "☀ Pre-market" : "☾ Post-market"}</span></div>` : "";
+  const ratio = q.average_volume_30d_calc ? Math.min(1, q.volume / (q.volume + q.average_volume_30d_calc)) : 0;
+  const delayed = String(q.update_mode || "").startsWith("delayed") ? " · zpožděno 15 min" : "";
+  box.innerHTML = `<div class="card">
+    <div class="t"></div>
+    <div class="d desc"></div>
+    <div class="d ind"></div>
+    <div class="px">${fmt(q.close)}<small>${q.currency || ""}</small>
+      <span class="${cls(q.change)}">${sign(q.change_abs)} ${sign(q.change)}%</span></div>
+    <div class="when">${s ? "Při zavření" : "Obchodní seance"}${delayed}</div>
+    ${ext}
+    <div class="vol"><span>Objem<b>${vol(q.volume)}</b></span><span style="text-align:right">Prům. objem (30D)<b>${vol(q.average_volume_30d_calc)}</b></span></div>
+    <div class="bar"><i style="width:${(ratio*100).toFixed(1)}%"></i></div>
+  </div>`;
+  box.querySelector(".t").textContent = sym;
+  box.querySelector(".desc").textContent = [q.description, q.exchange].filter(Boolean).join(" · ");
+  box.querySelector(".ind").textContent = [q.sector, q.industry].filter(Boolean).join(" · ");
 }
 
 function renderList(){
@@ -127,7 +193,12 @@ function renderList(){
     const [ex, sym] = full.includes(":") ? full.split(":") : ["", full];
     const li = document.createElement("li");
     if (full === current) li.className = "on";
-    li.innerHTML = `<span><span class="sym"></span><span class="ex"></span></span><button class="x" title="Odebrat">×</button>`;
+    const q = quotes[full];
+    const s = q && extSession(q);
+    li.innerHTML = `<span class="name"><span class="sym"></span><span class="ex"></span></span>
+      <span class="q">${q ? `${fmt(q.close)}<span class="chg ${cls(q.change)}">${sign(q.change)}%</span>
+        ${s ? `<div class="ext">${s === "pre" ? "pre" : "post"} <span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change"])}%</span></div>` : ""}` : ""}</span>
+      <button class="x" title="Odebrat">×</button>`;
     li.querySelector(".sym").textContent = sym;
     li.querySelector(".ex").textContent = ex;
     li.onclick = () => { current = full; save(); renderList(); renderChart(); if (mobile()) drawer(false); };
@@ -152,7 +223,7 @@ document.getElementById("addForm").onsubmit = e => {
   e.preventDefault();
   const inp = document.getElementById("addInput");
   const v = inp.value.trim().toUpperCase();
-  if (v && !list.includes(v)) { list.push(v); current = v; save(); renderList(); renderChart(); }
+  if (v && !list.includes(v)) { list.push(v); current = v; save(); renderList(); renderChart(); loadQuotes(); }
   inp.value = ""; inp.blur();
 };
 document.getElementById("menu").onclick = () => drawer(true);
@@ -163,6 +234,9 @@ let wasMobile = mobile();
 addEventListener("resize", () => { if (mobile() !== wasMobile) { wasMobile = mobile(); drawer(false); renderChart(); } });
 
 renderTf(); renderList(); renderChart();
+loadQuotes();
+setInterval(loadQuotes, 60000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadQuotes(); });
 
 if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
 </script>
