@@ -1450,7 +1450,13 @@ setInterval(loadQuotes, 60000);
 setInterval(() => { if (!document.hidden && INTRADAY(interval)) renderChart(); }, 120000);
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { loadQuotes(); renderChart(); } });
 
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+if ("serviceWorker" in navigator){
+  // updateViaCache:"none" = always check sw.js for a new version; when a new version takes over, reload once
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register("sw.js", { updateViaCache:"none" }).then(r => { r.update(); document.addEventListener("visibilitychange", () => { if (!document.hidden) r.update(); }); });
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded){ reloaded = true; location.reload(); } });
+}
 </script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 // Keeps the app shell (page, icons) available so it opens like an installed app.
 // Chart data always comes live from the network.
-const CACHE = "muj-graf-v13";
+const CACHE = "muj-graf-v14";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-180.png"];
 
 self.addEventListener("install", e => {
@@ -16,8 +16,10 @@ self.addEventListener("activate", e => {
 self.addEventListener("fetch", e => {
   const url = new URL(e.request.url);
   if (url.origin !== location.origin) return; // TradingView: always live
+  // "no-cache" = always ask the server whether the file changed (cheap 304 if not),
+  // so a new version shows on the next open instead of after the browser cache expires.
   e.respondWith(
-    fetch(e.request).then(r => {
+    fetch(e.request, { cache: "no-cache" }).then(r => {
       const copy = r.clone();
       caches.open(CACHE).then(c => c.put(e.request, copy));
       return r;
