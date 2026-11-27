@@ -80,20 +80,47 @@
   input, select { background:var(--bg); border:1px solid var(--line); color:var(--text); padding:8px; border-radius:4px; font:inherit; font-size:16px; }
   .add input { flex:1; min-width:0; }
   .primary { background:var(--accent); color:#fff; border:0; border-radius:4px; padding:8px 12px; cursor:pointer; font:inherit; }
-  ul { list-style:none; margin:0; padding:0; overflow:auto; }
-  #list li { display:flex; align-items:center; gap:8px; padding:8px 8px 8px 14px; cursor:pointer; border-left:2px solid transparent; }
-  #list li:hover, #list li.on { background:#1c2130; }
-  #list li.on { border-left-color:var(--accent); }
-  #list .name { flex:1; min-width:0; }
+  .add select { font-size:13px; padding:6px; max-width:96px; }
+  #list { list-style:none; margin:0; padding:0 0 6px; overflow:auto; flex:1 1 auto; min-height:120px; }
+  #list .sec { display:flex; align-items:center; gap:6px; padding:10px 8px 4px 10px; color:var(--muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; cursor:pointer; user-select:none; }
+  #list .sec .arr { width:10px; display:inline-block; transition:transform .15s; }
+  #list .sec.closed .arr { transform:rotate(-90deg); }
+  #list .sec .cnt { font-weight:400; opacity:.7; }
+  #list .sec .dots { margin-left:auto; }
+  #list .sec.drop, #list li.row.drop { box-shadow:inset 0 -2px 0 var(--accent); }
+  #list li.row { display:flex; align-items:center; gap:8px; padding:6px 4px 6px 12px; cursor:pointer; border-left:2px solid transparent; }
+  #list li.row:hover, #list li.row.on { background:#1c2130; }
+  #list li.row.on { border-left-color:var(--accent); }
+  .logo2 { position:relative; width:20px; height:20px; flex-shrink:0; }
+  .logo2 img, .logo2 i { position:absolute; width:20px; height:20px; border-radius:50%; object-fit:cover; }
+  .logo2 i { background:#262b38; }
+  .logo2.pair img:first-child { width:14px; height:14px; left:0; top:0; }
+  .logo2.pair img:last-child { width:14px; height:14px; left:7px; top:7px; outline:1.5px solid var(--panel); }
+  .logo2 i { display:grid; place-items:center; font-style:normal; font-size:10px; font-weight:700; color:var(--text); }
+  #list .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #list .sym { font-weight:600; }
-  #list .ex { color:var(--muted); font-size:12px; margin-left:6px; }
-  #list .q { text-align:right; font-variant-numeric:tabular-nums; font-size:13px; line-height:1.3; }
-  #list .q .chg { margin-left:8px; display:inline-block; min-width:58px; }
+  #list .ex { color:var(--muted); font-size:11px; margin-left:5px; }
+  #list .q { text-align:right; font-variant-numeric:tabular-nums; font-size:13px; line-height:1.3; white-space:nowrap; }
+  #list .q .chg { margin-left:8px; display:inline-block; min-width:56px; }
   #list .q .ext { font-size:11px; color:var(--muted); }
   .x { background:none; border:0; color:var(--muted); cursor:pointer; font-size:18px; }
-  #list .x { visibility:hidden; }
-  #list li:hover .x { visibility:visible; }
+  .dots { background:none; border:0; color:var(--muted); cursor:pointer; font-size:16px; padding:0 4px; line-height:1; }
+  #list li.row .dots { visibility:hidden; }
+  #list li.row:hover .dots { visibility:visible; }
+  .dots:hover { color:var(--text); }
   .x:hover { color:var(--down); }
+  .pop { position:fixed; z-index:50; background:var(--panel); border:1px solid var(--line); border-radius:6px; box-shadow:0 8px 24px #000a; padding:4px; min-width:190px; }
+  .pop button { display:block; width:100%; text-align:left; background:none; border:0; color:var(--text); padding:7px 10px; border-radius:4px; cursor:pointer; font:inherit; font-size:13px; }
+  .pop button:hover { background:var(--line); }
+  .pop .lbl { color:var(--muted); font-size:11px; padding:6px 10px 2px; text-transform:uppercase; letter-spacing:.05em; }
+  .pop .danger { color:var(--down); }
+  .card .t { display:flex; align-items:center; gap:8px; cursor:pointer; user-select:none; }
+  .card .t .tog { margin-left:auto; color:var(--muted); font-size:13px; transition:transform .15s; }
+  .card.mini .t .tog { transform:rotate(180deg); }
+  .card.mini .d, .card.mini .when, .card.mini .vol, .card.mini .bar { display:none; }
+  .card.mini .px { font-size:20px; margin-top:4px; } .card.mini .px span { font-size:14px; }
+  .card.mini .px2 { font-size:15px; margin-top:2px; } .card.mini .px2 span { font-size:13px; }
+  .card .t .logo2, .card .t .logo2 img, .card .t .logo2 i { width:26px; height:26px; }
   .up { color:var(--up); } .dn { color:var(--down); }
 
   #info { border-top:1px solid var(--line); margin-top:auto; }
@@ -143,7 +170,7 @@
     .lb { width:30px; height:30px; } .lb svg { width:18px; height:18px; }
     .btn { padding:5px 6px; }
     .menu, .close { display:inline-flex; }
-    #list .x { visibility:visible; }
+    #list li.row .dots { visibility:visible; }
     #legend { font-size:11px; line-height:1.45; left:6px; }
     #legend .ttl { font-size:13px; }
     #clock { display:none; }
@@ -206,9 +233,10 @@
   </div>
 
   <aside>
-    <h2>Watchlist <button class="close" id="close">×</button></h2>
+    <h2>Seznamy <span><button class="dots" id="addSec" title="Nová sekce">＋ sekce</button><button class="close" id="close">×</button></span></h2>
     <form class="add" id="addForm">
       <input id="addInput" placeholder="Přidat, např. NASDAQ:TSLA" autocomplete="off" autocapitalize="characters">
+      <select id="addSecSel" title="Do sekce"></select>
       <button class="primary" type="submit">+</button>
     </form>
     <ul id="list"></ul>
@@ -251,7 +279,20 @@ const TF = [["1min","1m"],["5min","5m"],["15min","15m"],["1h","1h"],["4h","4h"],
 const INTRADAY = v => !["1day","1week","1month"].includes(v);
 const store = { get:(k,d)=>{ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set:(k,v)=>localStorage.setItem(k, JSON.stringify(v)) };
 
-let list = store.get("wl", DEFAULT);
+// Watchlist sections. First run (or upgrade from the old flat list) builds Makro / Portfolio / Watchlist.
+const DEFAULT_SECTIONS = [
+  { id:"makro", name:"Makro", open:true, items:["FX_IDC:USDCZK","NASDAQ:QQQ","SP:SPX","TVC:US10Y","TVC:US02Y","TVC:CZ10Y","TVC:VIX","ECONOMICS:CZINTR","ECONOMICS:USINTR","BINANCE:BTCUSDT.P","BINANCE:ETHUSDT.P"] },
+  { id:"portfolio", name:"Portfolio", open:true, items:["NASDAQ:AMZN","NYSE:UBER","NYSE:NU","NASDAQ:AMD","TSX:CSU","NASDAQ:ASML","NASDAQ:GOOGL","NASDAQ:META","NYSE:SPGI","NASDAQ:BKNG","NASDAQ:NFLX","NASDAQ:AVGO","NASDAQ:DUOL","NASDAQ:APP","NYSE:DELL","NASDAQ:MU","NASDAQ:CRWV","NYSE:TSM"] },
+  { id:"watch", name:"Watchlist", open:true, items:["NYSE:GRMN","NYSE:ZETA","NYSE:FIG","NASDAQ:HOOD","NASDAQ:COIN","NASDAQ:MSFT","NYSE:MA","NYSE:SPOT","HKEX:1810","OTC:BYDDY","NYSE:BABA","NASDAQ:DASH","NYSE:TOST","NASDAQ:GRAB","TSX:BN","NYSE:RDDT","NASDAQ:TTD","NASDAQ:MELI","NYSE:NOW","NASDAQ:NVDA","NASDAQ:ANT"] },
+];
+let sections = store.get("sections", null);
+if (!sections){
+  sections = JSON.parse(JSON.stringify(DEFAULT_SECTIONS));
+  const known = new Set(sections.flatMap(s => s.items));
+  store.get("wl", []).forEach(t => { if (!known.has(t)) sections[2].items.push(t); }); // keep anything added earlier
+}
+const allItems = () => sections.flatMap(s => s.items);
+let list = allItems();
 let current = store.get("cur2", localStorage.getItem("cur") || "NASDAQ:AMD");
 let interval = store.get("tf2", "1day");
 let apiKey = store.get("tdkey", "");
@@ -264,7 +305,7 @@ let inds = store.get("inds", [
   { id:4, type:"rsi",  p:{ length:14 },  color:"#9c7bff" },
 ]);
 const mobile = () => matchMedia("(max-width: 760px)").matches;
-function save(){ store.set("wl", list); store.set("cur2", current); store.set("tf2", interval); store.set("inds", inds); store.set("ctype", chartType); store.set("scale", scaleMode); }
+function save(){ list = allItems(); store.set("sections", sections); store.set("cur2", current); store.set("tf2", interval); store.set("inds", inds); store.set("ctype", chartType); store.set("scale", scaleMode); }
 function drawer(open){ document.body.classList.toggle("open", open); }
 const $ = id => document.getElementById(id);
 
@@ -321,7 +362,12 @@ const cache = {};       // key -> { at, bars }
 let bars = [];          // candles: {t (unix s, UTC), time (chart time), open, high, low, close, volume}
 
 function tdParams(full){
-  const [ex, sym] = full.includes(":") ? full.split(":") : ["", full];
+  let [ex, sym] = full.includes(":") ? full.split(":") : ["", full];
+  // Forex and crypto use "BASE/QUOTE" at Twelve Data
+  if (ex.startsWith("FX") && /^[A-Z]{6}$/.test(sym)) return new URLSearchParams({ symbol: sym.slice(0,3) + "/" + sym.slice(3) });
+  const cr = sym.match(/^([A-Z]+?)(USDT|USDC|USD)(\.P)?$/);
+  if (["BINANCE","BYBIT","COINBASE","KRAKEN","BITSTAMP","OKX"].includes(ex) && cr) return new URLSearchParams({ symbol: cr[1] + "/USD" });
+  if (ex === "TVC" || ex === "SP" || ex === "CBOE") ex = "";
   const p = new URLSearchParams({ symbol: sym });
   if (ex && !["NASDAQ","NYSE","AMEX","ARCA","NYSEARCA","BATS","CBOE"].includes(ex)) p.set("exchange", ex);
   return p;
@@ -868,7 +914,20 @@ document.querySelectorAll("dialog").forEach(d => {
 const COLS = ["description","exchange","currency","sector","industry","close","change","change_abs",
   "premarket_close","premarket_change","premarket_change_abs",
   "postmarket_close","postmarket_change","postmarket_change_abs",
-  "volume","average_volume_30d_calc","update_mode","current_session","open","high","low"];
+  "volume","average_volume_30d_calc","update_mode","current_session","open","high","low",
+  "logoid","base_currency_logoid","currency_logoid","pricescale","type"];
+const LOGO = id => "https://s3-symbol-logo.tradingview.com/" + id + ".svg";
+// Number of decimals the instrument is quoted with (TradingView pricescale), max 5
+const dec = q => q && q.pricescale ? Math.min(5, Math.max(0, Math.round(Math.log10(q.pricescale)))) : 2;
+const fmtP = (q, v) => fmt(v, dec(q));
+function logoHtml(full){
+  const q = quotes[full], sym = symOf(full)[1];
+  const fb = `<i>${esc(sym.replace(/[^A-Z0-9]/g, "").slice(0, 2) || "?")}</i>`;
+  if (q && !q.logoid && q.base_currency_logoid && q.currency_logoid)
+    return `<span class="logo2 pair"><img src="${LOGO(q.base_currency_logoid)}" alt=""><img src="${LOGO(q.currency_logoid)}" alt=""></span>`;
+  const id = q && (q.logoid || q.base_currency_logoid);
+  return `<span class="logo2">${fb}${id ? `<img src="${LOGO(id)}" alt="" onerror="this.remove()">` : ""}</span>`;
+}
 let quotes = {};
 
 async function loadQuotes(){
@@ -894,42 +953,119 @@ function renderInfo(){
   const [, sym] = symOf(current);
   const s = extSession(q);
   const ext = s ? `
-    <div class="px2">${fmt(q[s+"market_close"])}<small>${esc(q.currency || "")}</small>
+    <div class="px2">${fmtP(q, q[s+"market_close"])}<small>${esc(q.currency || "")}</small>
       <span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change_abs"])} ${sign(q[s+"market_change"])}%</span></div>
     <div class="when"><span class="sess">${s === "pre" ? "☀ Pre-market" : "☾ Post-market"}</span></div>` : "";
   const ratio = q.average_volume_30d_calc ? Math.min(1, q.volume / (q.volume + q.average_volume_30d_calc)) : 0;
   const delayed = String(q.update_mode || "").startsWith("delayed") ? " · zpožděno 15 min" : "";
-  box.innerHTML = `<div class="card">
-    <div class="t">${esc(sym)}</div>
+  box.innerHTML = `<div class="card${store.get("cardMini", false) ? " mini" : ""}">
+    <div class="t" title="Sbalit / rozbalit">${logoHtml(current)}${esc(sym)}<span class="tog">▾</span></div>
     <div class="d">${esc([q.description, q.exchange].filter(Boolean).join(" · "))}</div>
     <div class="d">${esc([q.sector, q.industry].filter(Boolean).join(" · "))}</div>
-    <div class="px">${fmt(q.close)}<small>${esc(q.currency || "")}</small>
+    <div class="px">${fmtP(q, q.close)}<small>${esc(q.currency || "")}</small>
       <span class="${cls(q.change)}">${sign(q.change_abs)} ${sign(q.change)}%</span></div>
     <div class="when">${s ? "Při zavření" : "Obchodní seance"}${delayed}</div>
     ${ext}
     <div class="vol"><span>Objem<b>${vol(q.volume)}</b></span><span style="text-align:right">Prům. objem (30D)<b>${vol(q.average_volume_30d_calc)}</b></span></div>
     <div class="bar"><i style="width:${(ratio*100).toFixed(1)}%"></i></div>
   </div>`;
+  box.querySelector(".t").onclick = () => { store.set("cardMini", !store.get("cardMini", false)); renderInfo(); };
 }
 
+let dragItem = null; // { full, from } while dragging a row (desktop)
 function renderList(){
   const ul = $("list");
+  const scroll = ul.scrollTop;
   ul.innerHTML = "";
-  list.forEach(full => {
-    const [ex, sym] = symOf(full);
-    const li = document.createElement("li");
-    if (full === current) li.className = "on";
-    const q = quotes[full];
-    const s = q && extSession(q);
-    li.innerHTML = `<span class="name"><span class="sym">${esc(sym)}</span><span class="ex">${esc(ex)}</span></span>
-      <span class="q">${q ? `${fmt(q.close)}<span class="chg ${cls(q.change)}">${sign(q.change)}%</span>
-        ${s ? `<div class="ext">${s} <span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change"])}%</span></div>` : ""}` : ""}</span>
-      <button class="x" title="Odebrat">×</button>`;
-    li.onclick = () => select(full);
-    li.querySelector(".x").onclick = e => { e.stopPropagation(); list = list.filter(x => x !== full); save(); renderList(); };
-    ul.appendChild(li);
+  sections.forEach(sec => {
+    const h = document.createElement("li");
+    h.className = "sec" + (sec.open ? "" : " closed");
+    h.innerHTML = `<span class="arr">▾</span><span>${esc(sec.name)}</span><span class="cnt">${sec.items.length}</span><button class="dots" title="Možnosti sekce">⋯</button>`;
+    h.onclick = e => { if (e.target.closest(".dots")) return; sec.open = !sec.open; save(); renderList(); };
+    h.querySelector(".dots").onclick = e => { e.stopPropagation(); sectionMenu(sec, e.currentTarget); };
+    dropTarget(h, sec, sec.items.length);
+    ul.appendChild(h);
+    if (!sec.open) return;
+    sec.items.forEach((full, idx) => {
+      const [ex, sym] = symOf(full);
+      const li = document.createElement("li");
+      li.className = "row" + (full === current ? " on" : "");
+      const q = quotes[full];
+      const s = q && extSession(q);
+      li.innerHTML = `${logoHtml(full)}<span class="name" title="${esc((q && q.description ? q.description + " · " : "") + full)}"><span class="sym">${esc(sym)}</span></span>
+        <span class="q">${q && q.close != null ? `${fmtP(q, q.close)}<span class="chg ${cls(q.change)}">${sign(q.change)}%</span>
+          ${s ? `<div class="ext">${s} <span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change"])}%</span></div>` : ""}` : ""}</span>
+        <button class="dots" title="Možnosti">⋯</button>`;
+      li.onclick = () => select(full);
+      li.querySelector(".dots").onclick = e => { e.stopPropagation(); itemMenu(full, sec, e.currentTarget); };
+      li.draggable = !mobile();
+      li.ondragstart = e => { dragItem = { full, from: sec }; e.dataTransfer.effectAllowed = "move"; };
+      li.ondragend = () => { dragItem = null; };
+      dropTarget(li, sec, idx);
+      ul.appendChild(li);
+    });
+  });
+  ul.scrollTop = scroll;
+  const sel = $("addSecSel"), keep = sel.value;
+  sel.innerHTML = sections.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
+  if (sections.some(s => s.id === keep)) sel.value = keep; else if (sections.length) sel.value = sections[sections.length-1].id;
+}
+function dropTarget(el, sec, idx){
+  el.ondragover = e => { if (!dragItem) return; e.preventDefault(); el.classList.add("drop"); };
+  el.ondragleave = () => el.classList.remove("drop");
+  el.ondrop = e => {
+    e.preventDefault(); el.classList.remove("drop"); if (!dragItem) return;
+    const { full, from } = dragItem; dragItem = null;
+    let at = idx + (el.classList.contains("sec") ? 0 : 1);
+    const oldIdx = from.items.indexOf(full);
+    from.items.splice(oldIdx, 1);
+    if (from === sec && oldIdx < at) at--;
+    if (el.classList.contains("sec")) at = sec.items.length;
+    sec.items.splice(at, 0, full); sec.open = true; save(); renderList();
+  };
+}
+
+// Small popup menus
+function popup(anchor, build){
+  closePop();
+  const p = document.createElement("div"); p.className = "pop"; p.id = "pop";
+  build(p);
+  document.body.appendChild(p);
+  const r = anchor.getBoundingClientRect();
+  const top = Math.min(r.bottom + 4, innerHeight - p.offsetHeight - 8);
+  p.style.top = Math.max(8, top) + "px";
+  p.style.left = Math.max(8, Math.min(r.right - p.offsetWidth, innerWidth - p.offsetWidth - 8)) + "px";
+  setTimeout(() => addEventListener("pointerdown", outsidePop), 0);
+}
+function outsidePop(e){ if (!e.target.closest("#pop")) closePop(); }
+function closePop(){ const p = $("pop"); if (p) p.remove(); removeEventListener("pointerdown", outsidePop); }
+function popBtn(p, label, fn, cls){ const b = document.createElement("button"); b.textContent = label; if (cls) b.className = cls; b.onclick = () => { closePop(); fn(); }; p.appendChild(b); }
+function popLbl(p, t){ const d = document.createElement("div"); d.className = "lbl"; d.textContent = t; p.appendChild(d); }
+
+function itemMenu(full, sec, anchor){
+  popup(anchor, p => {
+    const i = sec.items.indexOf(full);
+    if (i > 0) popBtn(p, "↑ Posunout nahoru", () => { sec.items.splice(i, 1); sec.items.splice(i-1, 0, full); save(); renderList(); });
+    if (i < sec.items.length - 1) popBtn(p, "↓ Posunout dolů", () => { sec.items.splice(i, 1); sec.items.splice(i+1, 0, full); save(); renderList(); });
+    const others = sections.filter(s => s !== sec);
+    if (others.length){ popLbl(p, "Přesunout do"); others.forEach(s => popBtn(p, s.name, () => { sec.items.splice(sec.items.indexOf(full), 1); s.items.push(full); save(); renderList(); })); }
+    popLbl(p, "");
+    popBtn(p, "Odebrat " + symOf(full)[1], () => { sec.items.splice(sec.items.indexOf(full), 1); save(); renderList(); }, "danger");
   });
 }
+function sectionMenu(sec, anchor){
+  popup(anchor, p => {
+    const i = sections.indexOf(sec);
+    popBtn(p, "Přejmenovat", () => { const n = prompt("Název sekce:", sec.name); if (n && n.trim()){ sec.name = n.trim(); save(); renderList(); } });
+    if (i > 0) popBtn(p, "↑ Posunout sekci nahoru", () => { sections.splice(i, 1); sections.splice(i-1, 0, sec); save(); renderList(); });
+    if (i < sections.length - 1) popBtn(p, "↓ Posunout sekci dolů", () => { sections.splice(i, 1); sections.splice(i+1, 0, sec); save(); renderList(); });
+    if (sections.length > 1) popBtn(p, "Smazat sekci", () => {
+      if (sec.items.length && !confirm(`Smazat sekci „${sec.name}“ i s ${sec.items.length} položkami?`)) return;
+      sections.splice(i, 1); save(); renderList();
+    }, "danger");
+  });
+}
+$("addSec").onclick = () => { const n = prompt("Název nové sekce:"); if (n && n.trim()){ sections.push({ id: "s" + Date.now(), name: n.trim(), open: true, items: [] }); save(); renderList(); } };
 
 function select(full){
   current = full; save(); bars = []; $("symInput").value = symOf(full)[1];
@@ -941,7 +1077,8 @@ $("addForm").onsubmit = e => {
   e.preventDefault();
   const inp = $("addInput");
   const v = inp.value.trim().toUpperCase();
-  if (v && !list.includes(v)) { list.push(v); save(); select(v); loadQuotes(); }
+  const sec = sections.find(s => s.id === $("addSecSel").value) || sections[0];
+  if (v && sec && !allItems().includes(v)) { sec.items.push(v); sec.open = true; save(); select(v); loadQuotes(); }
   inp.value = ""; inp.blur();
 };
 $("menu").onclick = () => drawer(true);
