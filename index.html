@@ -19,7 +19,7 @@
   :root { --bg:#0f1117; --panel:#161a23; --line:#262b38; --text:#d6d9e0; --muted:#7d8496; --accent:#3d7bfd; --up:#26a69a; --down:#ef5350; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; overscroll-behavior:none; }
-  .app { display:grid; grid-template-columns:44px 1fr 300px; grid-template-rows:auto 1fr auto; height:100vh; height:100dvh; background:var(--bg); }
+  .app { display:grid; grid-template-columns:44px 1fr 340px; grid-template-rows:auto 1fr auto; height:100vh; height:100dvh; background:var(--bg); }
 
   /* Top toolbar */
   header.top { grid-column:1/4; display:flex; align-items:center; gap:6px; padding:6px 10px; padding-top:calc(6px + env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--panel); }
@@ -93,7 +93,7 @@
   #list .sec .cnt { font-weight:400; opacity:.7; }
   #list .sec .dots { margin-left:auto; }
   #list .sec.drop, #list li.row.drop { box-shadow:inset 0 -2px 0 var(--accent); }
-  #list li.row { display:flex; align-items:center; gap:8px; padding:6px 4px 6px 12px; cursor:pointer; border-left:2px solid transparent; }
+  #list li.row { display:flex; align-items:center; gap:7px; padding:3px 2px 3px 10px; min-height:28px; cursor:pointer; border-left:2px solid transparent; }
   #list li.row:hover, #list li.row.on { background:#1c2130; }
   #list li.row.on { border-left-color:var(--accent); }
   .logo2 { position:relative; display:inline-block; vertical-align:middle; width:20px; height:20px; flex-shrink:0; border-radius:50%; }
@@ -102,16 +102,16 @@
   .logo2.pair > img { position:absolute; width:70%; height:70%; }
   .logo2.pair > img:first-child { left:0; top:0; }
   .logo2.pair > img:last-child { right:0; bottom:0; outline:1.5px solid var(--panel); }
-  #list .name { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  #list .name { flex:1; min-width:58px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   #list .sym { font-weight:600; }
   #list .ex { color:var(--muted); font-size:11px; margin-left:5px; }
-  #list .q { text-align:right; font-variant-numeric:tabular-nums; font-size:13px; line-height:1.3; white-space:nowrap; }
-  #list .q .chg { margin-left:8px; display:inline-block; min-width:56px; }
-  #list .q .ext { font-size:11px; color:var(--muted); }
+  #list .q { display:grid; grid-template-columns:64px 60px 52px; column-gap:4px; align-items:center; text-align:right; font-variant-numeric:tabular-nums; font-size:13px; line-height:1.3; white-space:nowrap; }
+  #list .q .chg { margin-left:0; }
+  #list .q .ext { display:none; }
   .x { background:none; border:0; color:var(--muted); cursor:pointer; font-size:18px; }
   .dots { background:none; border:0; color:#9aa1b2; cursor:pointer; font-size:18px; padding:2px 6px; line-height:1; border-radius:4px; }
   .dots:hover { background:var(--line); }
-  #list li.row .dots { opacity:.75; color:#9aa1b2; font-size:18px; }
+  #list li.row .dots { opacity:.75; color:#9aa1b2; font-size:15px; padding:2px 3px; }
   #list li.row:hover .dots { opacity:1; }
   .dots:hover { color:var(--text); }
   .x:hover { color:var(--down); }
@@ -170,7 +170,7 @@
 
   /* Phone-only elements (hidden on desktop) */
   .m-only { display:none !important; }
-  #list .desc, #list .abs { display:none; }
+  #list .desc { display:none; }
 
   /* Bottom sheet (phone menus) */
   #sheetBg { position:fixed; inset:0; background:rgba(0,0,0,.55); z-index:60; display:none; }
@@ -246,10 +246,10 @@
     #list .name { display:flex; flex-direction:column; }
     #list .sym { font-size:18px; font-weight:600; }
     #list .desc { display:block; color:var(--muted); font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    #list .q { font-size:18px; line-height:1.35; }
+    #list .q { display:block; font-size:18px; line-height:1.35; }
     #list .q .chg { min-width:0; font-size:15px; margin-left:6px; }
     #list .abs { display:inline; font-size:15px; }
-    #list .q .ext { font-size:13px; margin-top:2px; }
+    #list .q .ext { display:block; font-size:13px; margin-top:2px; }
     #list li.row .dots { visibility:visible; padding:6px 4px; }
 
     /* Mini price bar on the list page */
@@ -1206,7 +1206,7 @@ function renderList(){
       const q = quotes[full];
       const s = q && extSession(q);
       li.innerHTML = `${logoHtml(full)}<span class="name" title="${esc((q && q.description ? q.description + " · " : "") + full)}"><span class="sym">${esc(sym)}</span><span class="desc">${esc(q && q.description || ex)}</span></span>
-        <span class="q">${q && q.close != null ? `${fmtP(q, q.close)}<br class="m-only"><span class="abs ${cls(q.change)}">${q.change_abs != null ? signP(q, q.change_abs) : ""}</span><span class="chg ${cls(q.change)}">${sign(q.change)}%</span>
+        <span class="q">${q && q.close != null ? `<span class="px">${fmtP(q, q.close)}</span><br class="m-only"><span class="abs ${cls(q.change)}">${q.change_abs != null ? signP(q, q.change_abs) : ""}</span><span class="chg ${cls(q.change)}">${sign(q.change)}%</span>
           ${s ? `<div class="ext">${s === "pre" ? "☀" : "☾"} <span class="m-only">${fmtP(q, q[s+"market_close"])} </span><span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change"])}%</span></div>` : ""}` : ""}</span>
         <button class="dots" title="Možnosti">⋯</button>`;
       li.onclick = () => select(full);
