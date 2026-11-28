@@ -44,6 +44,15 @@
   .lb:hover { color:var(--text); background:var(--line); }
   .lb.on { color:var(--accent); background:#3d7bfd22; }
   .lsep { width:24px; height:1px; background:var(--line); margin:4px 0; flex-shrink:0; }
+  .lb { position:relative; }
+  .lb .more { position:absolute; right:2px; bottom:2px; width:0; height:0; border-left:4px solid transparent; border-bottom:4px solid currentColor; opacity:.6; }
+  .lb:disabled, .chip:disabled { opacity:.3; cursor:default; }
+  .fly { position:fixed; z-index:55; background:var(--panel); border:1px solid var(--line); border-radius:8px; box-shadow:0 10px 30px #000b; padding:6px; width:250px; max-height:calc(100vh - 16px); overflow:auto; }
+  .flyH { color:var(--muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; padding:8px 8px 4px; }
+  .flyI { display:flex; align-items:center; gap:10px; width:100%; background:none; border:0; color:var(--text); padding:6px 8px; border-radius:5px; cursor:pointer; font:inherit; font-size:13px; text-align:left; }
+  .flyI svg { width:20px; height:20px; flex-shrink:0; color:var(--muted); }
+  .flyI:hover { background:var(--line); }
+  .flyI.on { color:var(--accent); } .flyI.on svg { color:var(--accent); }
 
   /* Chart */
   #chartWrap { grid-column:2; grid-row:2; position:relative; min-width:0; min-height:0; }
@@ -757,7 +766,7 @@ function drawChart(){
     legendSeries.push({ ind, label: def.label(p), series: ser, vals, color, pane: target });
   }
   const panes = chart.panes(), nSub = panes.length - 1;
-  panes.forEach((p, i) => p.setStretchFactor(i === 0 ? Math.max(3, nSub * 1.3) : 1));
+  panes.forEach((p, i) => p.setStretchFactor(i === 0 ? Math.max(4.5, nSub * 2.2) : 1));
   requestAnimationFrame(() => legendSeries.filter(L => L.pane).forEach(L => {
     const el = chart && chart.panes()[L.pane] && chart.panes()[L.pane].getHTMLElement(); if (!el) return;
     el.style.position = "relative";
@@ -833,62 +842,224 @@ function mergeQuote(){
 }
 
 // ================= Drawing tools =================
+// Toolbar glyphs (20×20, stroke = currentColor)
 const ICON = {
-  cursor:  '<path d="M10 3v14M3 10h14"/><circle cx="10" cy="10" r="2.2"/>',
-  trend:   '<path d="M4 16L16 4"/><circle cx="4" cy="16" r="1.8" fill="currentColor"/><circle cx="16" cy="4" r="1.8" fill="currentColor"/>',
-  ray:     '<path d="M4 15L18 5"/><circle cx="4" cy="15" r="1.8" fill="currentColor"/><circle cx="10" cy="10.7" r="1.8" fill="currentColor"/>',
-  hline:   '<path d="M2 10h16"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/>',
-  vline:   '<path d="M10 2v16"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/>',
-  rect:    '<rect x="3.5" y="5.5" width="13" height="9" rx="1"/>',
-  fib:     '<path d="M3 4h14M3 8h14M3 12h14M3 16h14" stroke-dasharray="2 1.5"/><path d="M4 16L16 4"/>',
-  measure: '<rect x="2.5" y="7" width="15" height="6" rx="1" transform="rotate(-35 10 10)"/><path d="M6 11.5l1 1.4M8.6 9.7l1 1.4M11.2 7.9l1 1.4" transform="rotate(0)"/>',
-  text:    '<path d="M4 5h12M10 5v11"/>',
-  magnet:  '<path d="M5 3v7a5 5 0 0010 0V3"/><path d="M5 6h3M12 6h3"/>',
-  eye:     '<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/>',
-  trash:   '<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>',
+  cursor:'<path d="M10 3v14M3 10h14"/><circle cx="10" cy="10" r="2.2"/>',
+  trend:'<path d="M4 16L16 4"/><circle cx="4" cy="16" r="1.8" fill="currentColor"/><circle cx="16" cy="4" r="1.8" fill="currentColor"/>',
+  ray:'<path d="M4 15L18 5"/><circle cx="4" cy="15" r="1.8" fill="currentColor"/><circle cx="10" cy="10.7" r="1.8" fill="currentColor"/>',
+  infoline:'<path d="M3 15L13 5"/><circle cx="3" cy="15" r="1.6" fill="currentColor"/><circle cx="13" cy="5" r="1.6" fill="currentColor"/><rect x="11" y="11" width="7" height="6" rx="1.5"/>',
+  extended:'<path d="M1 18L19 2"/><circle cx="7" cy="12.7" r="1.6" fill="currentColor"/><circle cx="13" cy="7.3" r="1.6" fill="currentColor"/>',
+  trendangle:'<path d="M3 16L15 4M3 16h14"/><path d="M9 16a6 6 0 00-1.8-4.2"/>',
+  hline:'<path d="M2 10h16"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/>',
+  hray:'<path d="M6 10h12"/><circle cx="6" cy="10" r="1.8" fill="currentColor"/>',
+  vline:'<path d="M10 2v16"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/>',
+  crossline:'<path d="M10 2v16M2 10h16"/><circle cx="10" cy="10" r="1.8" fill="currentColor"/>',
+  parallel:'<path d="M2 13L14 3M6 17L18 7"/><circle cx="2" cy="13" r="1.4" fill="currentColor"/><circle cx="14" cy="3" r="1.4" fill="currentColor"/>',
+  regression:'<path d="M2 12L18 6"/><path d="M2 16L18 10M2 8L18 2" stroke-dasharray="2 2"/>',
+  flattb:'<path d="M2 15L18 9M2 5h16"/>',
+  disjoint:'<path d="M2 14L18 6M2 6l16 6"/>',
+  pitchfork:'<path d="M2 10h5M7 10L18 4M7 10h11M7 10L18 16M18 4v12"/>',
+  schiff:'<path d="M2 13l5-3M7 10L18 4M7 10h11M7 10L18 16M18 4v12"/>',
+  mschiff:'<path d="M4 12l3-2M7 10L18 4M7 10h11M7 10L18 16"/>',
+  insidepf:'<path d="M9 10L18 5M9 10h9M9 10L18 15M4 13l5-3"/>',
+  fib:'<path d="M3 4h14M3 8h14M3 12h14M3 16h14" stroke-dasharray="2 1.5"/><path d="M4 16L16 4"/>',
+  fibext:'<path d="M2 16L8 6l4 6"/><path d="M12 4h7M12 8h7M12 12h7" stroke-dasharray="2 1.5"/>',
+  fibchannel:'<path d="M2 12L12 2M2 16L16 2M5 18L18 5" />',
+  fibtime:'<path d="M3 3v14M5 3v14M8 3v14M13 3v14"/>',
+  fibfan:'<path d="M3 17L17 3M3 17L17 9M3 17L17 14M3 17L10 3"/>',
+  fibtrendtime:'<path d="M2 16L7 8l3 4"/><path d="M12 3v14M15 3v14M18 3v14" stroke-dasharray="2 1.5"/>',
+  fibcircles:'<circle cx="10" cy="10" r="3"/><circle cx="10" cy="10" r="6"/><circle cx="10" cy="10" r="8.5"/>',
+  fibspiral:'<path d="M10 10a1.5 1.5 0 013 0 3 3 0 01-6 0 4.5 4.5 0 019 0 6 6 0 01-12 0"/>',
+  fibarcs:'<path d="M3 17a14 14 0 0114-14M7 17a10 10 0 0110-10M11 17a6 6 0 016-6"/>',
+  fibwedge:'<path d="M3 17L17 5M3 17h14"/><path d="M11 17a8 8 0 00-1.6-4.8M15 17a12 12 0 00-2.4-7.2"/>',
+  pitchfan:'<path d="M3 17L16 3M3 17L17 8M3 17L17 13M16 3l1 10"/>',
+  gannbox:'<rect x="3" y="3" width="14" height="14"/><path d="M3 10h14M10 3v14M3 6.5h14M6.5 3v14" stroke-dasharray="1.5 1.5"/>',
+  gannsqfixed:'<rect x="3" y="3" width="14" height="14"/><path d="M3 17L17 3M3 3l14 14M3 10h14M10 3v14"/>',
+  gannsquare:'<rect x="3" y="3" width="14" height="14"/><path d="M3 17L17 3M3 10h14M10 3v14"/><path d="M3 10a7 7 0 017 7"/>',
+  gannfan:'<path d="M3 17L17 3M3 17l14-7M3 17l7-14M3 17h14M3 17V3"/>',
+  xabcd:'<path d="M2 15L6 4l4 9 4-8 4 11"/><path d="M2 15l8-2M10 13l8 3" stroke-dasharray="1.5 1.5"/>',
+  cypher:'<path d="M2 14L6 4l4 7 4-8 4 12"/>',
+  hs:'<path d="M1 14l3-5 3 4 3-9 3 9 3-4 3 5"/><path d="M4 13h12" stroke-dasharray="1.5 1.5"/>',
+  abcd:'<path d="M2 15L8 4l4 7 6-8"/>',
+  tripattern:'<path d="M2 4l4 12 4-9 4 6 4-3"/><path d="M2 4l16 6M6 16l12-6" stroke-dasharray="1.5 1.5"/>',
+  threedrives:'<path d="M1 16l3-5 2 3 4-7 2 3 4-7 3 3"/>',
+  ewimp:'<path d="M2 16l3-6 2 3 5-9 2 4 4-5"/>',
+  ewcorr:'<path d="M2 4l6 9 4-5 6 9"/>',
+  ewtri:'<path d="M2 4l4 12 3-8 3 6 3-4 3 3"/>',
+  ewdouble:'<path d="M2 4l5 8 4-4 6 9"/>',
+  ewtriple:'<path d="M2 4l3 7 3-3 3 6 3-3 4 6"/>',
+  cyclic:'<path d="M3 3v14M8 3v14M13 3v14M18 3v14" stroke-dasharray="2 2"/>',
+  timecycles:'<path d="M2 15a4 4 0 018 0a4 4 0 018 0"/>',
+  sine:'<path d="M1 10c3-8 6-8 9 0s6 8 9 0"/>',
+  long:'<rect x="3" y="3" width="14" height="7" fill="#26a69a55" stroke="none"/><rect x="3" y="10" width="14" height="6" fill="#ef535055" stroke="none"/><path d="M3 10h14"/>',
+  short:'<rect x="3" y="4" width="14" height="6" fill="#ef535055" stroke="none"/><rect x="3" y="10" width="14" height="7" fill="#26a69a55" stroke="none"/><path d="M3 10h14"/>',
+  forecast:'<path d="M3 14l6-4"/><path d="M9 10l8-5" stroke-dasharray="2 2"/><circle cx="3" cy="14" r="1.6" fill="currentColor"/>',
+  sector:'<path d="M4 16L16 6M4 16h12"/><path d="M16 16a12 12 0 00-1-6"/>',
+  avwap:'<path d="M2 14c4 0 5-6 9-6s4 3 7 2"/><circle cx="2" cy="14" r="1.6" fill="currentColor"/>',
+  frvp:'<path d="M3 4h6M3 7h10M3 10h14M3 13h8M3 16h4"/>',
+  avp:'<path d="M5 4h5M5 7h9M5 10h12M5 13h7M5 16h3M3 2v16"/>',
+  prange:'<path d="M10 3v14M7 3h6M7 17h6M10 3l-2 3M10 3l2 3"/>',
+  drange:'<path d="M3 10h14M3 7v6M17 7v6M17 10l-3-2M17 10l-3 2"/>',
+  measure:'<rect x="3" y="5" width="14" height="10" rx="1"/><path d="M3 15L17 5" stroke-dasharray="2 2"/>',
+  brush:'<path d="M3 16c3 0 3-3 5-3s2 3 4 1 3-8 5-10"/>',
+  highlighter:'<path d="M3 15c4-2 8-2 14-6" stroke-width="4" stroke-opacity=".5"/>',
+  arrowm:'<path d="M3 17l11-11M9 6h5v5" stroke-width="2.4"/>',
+  arrow:'<path d="M3 17L16 4M10 4h6v6"/>',
+  aup:'<path d="M10 3l6 7h-4v7H8v-7H4z"/>',
+  adown:'<path d="M10 17l6-7h-4V3H8v7H4z"/>',
+  rect:'<rect x="3.5" y="5.5" width="13" height="9" rx="1"/>',
+  rrect:'<path d="M3 12l7-8 7 6-7 8z"/>',
+  path:'<path d="M2 15l5-7 5 5 5-9"/><path d="M14 4h3v3"/>',
+  circle:'<circle cx="10" cy="10" r="7"/>',
+  ellipse:'<ellipse cx="10" cy="10" rx="8" ry="5"/>',
+  polyline:'<path d="M2 15l5-9 5 6 6-8"/><circle cx="2" cy="15" r="1.4" fill="currentColor"/><circle cx="7" cy="6" r="1.4" fill="currentColor"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/>',
+  triangle:'<path d="M10 3l8 14H2z"/>',
+  arc:'<path d="M3 15a8 8 0 0114 0"/>',
+  curve:'<path d="M3 15Q8 2 17 12"/>',
+  dcurve:'<path d="M2 12C5 2 9 2 10 10s5 8 8-2"/>',
+  text:'<path d="M4 5h12M10 5v11"/>',
+  magnet:'<path d="M5 3v7a5 5 0 0010 0V3"/><path d="M5 6h3M12 6h3"/>',
+  eye:'<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/>',
+  trash:'<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>',
+  undo:'<path d="M7 4L3 8l4 4"/><path d="M3 8h9a4.5 4.5 0 010 9H8"/>',
+  redo:'<path d="M13 4l4 4-4 4"/><path d="M17 8H8a4.5 4.5 0 000 9h4"/>',
 };
-const TOOLS = [
-  ["cursor","Kurzor"], null,
-  ["trend","Trendová čára"], ["ray","Paprsek"], ["hline","Horizontální čára"], ["vline","Vertikální čára"],
-  ["rect","Obdélník / zóna"], ["fib","Fibonacciho retracement"], ["measure","Měření"], ["text","Text"], null,
-  ["magnet","Magnet – přichytit k cenám svíček", "toggle"], ["eye","Skrýt / zobrazit kresby", "toggle"], ["trash","Smazat všechny kresby", "action"],
+
+// Tool registry: name, number of points (n: 1..7, -1 = click points then double-click/Enter, 0 = freehand), default colour
+const BLUE = "#3d7bfd", GOLD = "#e0b84a", GREY = "#9aa1b2", PURPLE = "#9c7bff", TEAL = "#26a69a";
+const TOOL = {
+  cursor:{ name:"Kurzor" },
+  trend:{ name:"Trendová čára", n:2, color:BLUE }, ray:{ name:"Paprsek", n:2, color:BLUE },
+  infoline:{ name:"Info čára", n:2, color:BLUE }, extended:{ name:"Prodloužená čára", n:2, color:BLUE },
+  trendangle:{ name:"Úhel trendu", n:2, color:BLUE }, hline:{ name:"Horizontální čára", n:1, color:GOLD },
+  hray:{ name:"Horizontální paprsek", n:1, color:GOLD }, vline:{ name:"Vertikální čára", n:1, color:GREY },
+  crossline:{ name:"Křížová čára", n:1, color:GREY },
+  parallel:{ name:"Paralelní kanál", n:3, color:BLUE }, regression:{ name:"Regresní trend", n:2, color:BLUE },
+  flattb:{ name:"Plochý vrch/dno", n:3, color:BLUE }, disjoint:{ name:"Rozpojený kanál", n:4, color:BLUE },
+  pitchfork:{ name:"Pitchfork (vidle)", n:3, color:TEAL }, schiff:{ name:"Schiffovy vidle", n:3, color:TEAL },
+  mschiff:{ name:"Upravené Schiffovy vidle", n:3, color:TEAL }, insidepf:{ name:"Vnitřní vidle", n:3, color:TEAL },
+  fib:{ name:"Fib retracement", n:2, color:GREY }, fibext:{ name:"Fib extenze (podle trendu)", n:3, color:GREY },
+  fibchannel:{ name:"Fib kanál", n:3, color:GREY }, fibtime:{ name:"Fib časové zóny", n:2, color:GREY },
+  fibfan:{ name:"Fib vějíř rychlosti", n:2, color:GREY }, fibtrendtime:{ name:"Fib čas (podle trendu)", n:3, color:GREY },
+  fibcircles:{ name:"Fib kruhy", n:2, color:GREY }, fibspiral:{ name:"Fib spirála", n:2, color:GOLD },
+  fibarcs:{ name:"Fib oblouky", n:2, color:GREY }, fibwedge:{ name:"Fib klín", n:3, color:GREY },
+  pitchfan:{ name:"Pitchfan", n:3, color:TEAL },
+  gannbox:{ name:"Gann box", n:2, color:GOLD }, gannsqfixed:{ name:"Gann čtverec (pevný)", n:2, color:GOLD },
+  gannsquare:{ name:"Gann čtverec", n:2, color:GOLD }, gannfan:{ name:"Gann vějíř", n:2, color:GOLD },
+  xabcd:{ name:"Formace XABCD", n:5, color:BLUE }, cypher:{ name:"Formace Cypher", n:5, color:PURPLE },
+  hs:{ name:"Hlava a ramena", n:7, color:TEAL }, abcd:{ name:"Formace ABCD", n:4, color:BLUE },
+  tripattern:{ name:"Trojúhelník (formace)", n:4, color:PURPLE }, threedrives:{ name:"Three drives", n:7, color:BLUE },
+  ewimp:{ name:"Elliott impulz (1-2-3-4-5)", n:6, color:BLUE }, ewcorr:{ name:"Elliott korekce (A-B-C)", n:4, color:"#ef5350" },
+  ewtri:{ name:"Elliott trojúhelník (A-B-C-D-E)", n:6, color:"#ff8a65" }, ewdouble:{ name:"Elliott dvojitá (W-X-Y)", n:4, color:TEAL },
+  ewtriple:{ name:"Elliott trojitá (W-X-Y-X-Z)", n:6, color:TEAL },
+  cyclic:{ name:"Cyklické čáry", n:2, color:GREY }, timecycles:{ name:"Časové cykly", n:2, color:PURPLE }, sine:{ name:"Sinusovka", n:2, color:PURPLE },
+  long:{ name:"Long pozice", n:3, color:TEAL }, short:{ name:"Short pozice", n:3, color:"#ef5350" },
+  forecast:{ name:"Předpověď pozice", n:2, color:BLUE }, sector:{ name:"Výseč", n:3, color:PURPLE },
+  avwap:{ name:"Ukotvený VWAP", n:1, color:"#f06292" }, frvp:{ name:"Objemový profil (rozsah)", n:2, color:BLUE }, avp:{ name:"Ukotvený objemový profil", n:1, color:BLUE },
+  prange:{ name:"Cenový rozsah", n:2, color:BLUE }, drange:{ name:"Časový rozsah", n:2, color:BLUE }, measure:{ name:"Cena a čas (měření)", n:2, color:BLUE },
+  brush:{ name:"Štětec", n:0, color:BLUE }, highlighter:{ name:"Zvýrazňovač", n:0, color:GOLD },
+  arrowm:{ name:"Šipka (značka)", n:2, color:BLUE }, arrow:{ name:"Šipka", n:2, color:BLUE },
+  aup:{ name:"Šipka nahoru", n:1, color:TEAL }, adown:{ name:"Šipka dolů", n:1, color:"#ef5350" },
+  rect:{ name:"Obdélník / zóna", n:2, color:GOLD }, rrect:{ name:"Natočený obdélník", n:3, color:GOLD },
+  path:{ name:"Cesta (se šipkou)", n:-1, color:BLUE }, circle:{ name:"Kruh", n:2, color:PURPLE }, ellipse:{ name:"Elipsa", n:2, color:PURPLE },
+  polyline:{ name:"Lomená čára", n:-1, color:BLUE }, triangle:{ name:"Trojúhelník", n:3, color:PURPLE },
+  arc:{ name:"Oblouk", n:3, color:PURPLE }, curve:{ name:"Křivka", n:3, color:PURPLE }, dcurve:{ name:"Dvojitá křivka", n:4, color:PURPLE },
+  text:{ name:"Text", n:1, color:"#d6d9e0" },
+};
+// Toolbar groups (like the flyout menus in TradingView)
+const GROUPS = [
+  { id:"cursor", tools:["cursor"] },
+  { id:"lines", sections:[["Čáry",["trend","ray","infoline","extended","trendangle","hline","hray","vline","crossline"]],["Kanály",["parallel","regression","flattb","disjoint"]],["Vidle",["pitchfork","schiff","mschiff","insidepf"]]] },
+  { id:"fibs", sections:[["Fibonacci",["fib","fibext","fibchannel","fibtime","fibfan","fibtrendtime","fibcircles","fibspiral","fibarcs","fibwedge","pitchfan"]],["Gann",["gannbox","gannsqfixed","gannsquare","gannfan"]]] },
+  { id:"patterns", sections:[["Formace",["xabcd","cypher","hs","abcd","tripattern","threedrives"]],["Elliottovy vlny",["ewimp","ewcorr","ewtri","ewdouble","ewtriple"]],["Cykly",["cyclic","timecycles","sine"]]] },
+  { id:"predict", sections:[["Predikce",["long","short","forecast","sector"]],["Objem",["avwap","frvp","avp"]],["Měření",["prange","drange","measure"]]] },
+  { id:"shapes", sections:[["Štětce",["brush","highlighter"]],["Šipky",["arrowm","arrow","aup","adown"]],["Tvary",["rect","rrect","path","circle","ellipse","polyline","triangle","arc","curve","dcurve"]]] },
+  { id:"text", tools:["text"] },
 ];
-const POINTS = { trend:2, ray:2, hline:1, vline:1, rect:2, fib:2, measure:2, text:1 };
-const DEF_COLOR = { trend:"#3d7bfd", ray:"#3d7bfd", hline:"#e0b84a", vline:"#9aa1b2", rect:"#e0b84a", fib:"#9aa1b2", measure:"#3d7bfd", text:"#d6d9e0" };
+GROUPS.forEach(g => { if (!g.tools) g.tools = g.sections.flatMap(s => s[1]); });
+const groupOf = id => GROUPS.find(g => g.tools.includes(id));
+const lastInGroup = store.get("lastTools", {});
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
-const FIB_COL = ["#9aa1b2","#ef5350","#ff8a65","#26a69a","#3d7bfd","#9c7bff","#9aa1b2"];
+const FIB_COL = ["#9aa1b2","#ef5350","#ff8a65","#26a69a","#3d7bfd","#9c7bff","#9aa1b2","#e0b84a","#f06292","#4dd0e1","#ff8a65"];
 
 let tool = "cursor", magnet = store.get("magnet", false), hideDraw = false;
 let drawings = [], selected = null, pending = null, drawVer = 0, justDragged = false;
-const loadDrawings = () => { drawings = store.get("draw:" + current, []); selected = null; pending = null; drawVer++; updateSelBar(); };
-const saveDrawings = () => { store.set("draw:" + current, drawings); drawVer++; };
 
+// ---- Undo / redo (per stock, while the app is open) ----
+let hist = [], fut = [], lastSnap = "[]";
+function loadDrawings(){ drawings = store.get("draw:" + current, []); selected = null; pending = null; hist = []; fut = []; lastSnap = JSON.stringify(drawings); drawVer++; updateSelBar(); updateUndo(); }
+function saveDrawings(){
+  const snap = JSON.stringify(drawings);
+  if (snap !== lastSnap){ hist.push(lastSnap); if (hist.length > 100) hist.shift(); fut = []; lastSnap = snap; }
+  store.set("draw:" + current, drawings); drawVer++; updateUndo();
+}
+function undo(){ if (!hist.length) return; fut.push(lastSnap); lastSnap = hist.pop(); applySnap(); }
+function redo(){ if (!fut.length) return; hist.push(lastSnap); lastSnap = fut.pop(); applySnap(); }
+function applySnap(){ drawings = JSON.parse(lastSnap); store.set("draw:" + current, drawings); selected = null; pending = null; drawVer++; updateSelBar(); updateUndo(); }
+function updateUndo(){
+  document.querySelectorAll("[data-undo]").forEach(b => b.disabled = !hist.length);
+  document.querySelectorAll("[data-redo]").forEach(b => b.disabled = !fut.length);
+}
+const glyph = id => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICON[id] || ""}</svg>`;
+
+// ---- Left toolbar with flyout menus ----
 function renderLeftBar(){
   const nav = $("leftBar"); nav.innerHTML = "";
-  TOOLS.forEach(t => {
-    if (!t){ const s = document.createElement("div"); s.className = "lsep"; nav.appendChild(s); return; }
-    const [id, title, kind] = t;
-    const b = document.createElement("button"); b.className = "lb"; b.title = title;
-    b.innerHTML = `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">${ICON[id]}</svg>`;
-    if (!kind && tool === id) b.classList.add("on");
-    if (id === "magnet" && magnet) b.classList.add("on");
-    if (id === "eye" && hideDraw) b.classList.add("on");
-    b.onclick = () => {
-      if (id === "magnet"){ magnet = !magnet; store.set("magnet", magnet); if (chart) chart.applyOptions({ crosshair:{ mode: magnet ? 1 : 0 } }); }
-      else if (id === "eye"){ hideDraw = !hideDraw; $("draw").style.display = hideDraw ? "none" : ""; }
-      else if (id === "trash"){ if (drawings.length && confirm(`Smazat všechny kresby u ${symOf(current)[1]}?`)){ drawings = []; selected = null; saveDrawings(); updateSelBar(); } }
-      else setTool(id);
-      renderLeftBar();
-    };
-    nav.appendChild(b);
+  const add = (html, title, cls, fn) => { const b = document.createElement("button"); b.className = "lb" + (cls ? " " + cls : ""); b.title = title; b.innerHTML = html; b.onclick = fn; nav.appendChild(b); return b; };
+  const sep = () => { const s = document.createElement("div"); s.className = "lsep"; nav.appendChild(s); };
+  GROUPS.forEach((g, gi) => {
+    const shown = g.tools.includes(tool) ? tool : (lastInGroup[g.id] && g.tools.includes(lastInGroup[g.id]) ? lastInGroup[g.id] : g.tools[0]);
+    const many = g.tools.length > 1;
+    const b = add(glyph(shown) + (many ? '<i class="more"></i>' : ""), TOOL[shown].name + (many ? " (klikni pro další nástroje)" : ""), g.tools.includes(tool) ? "on" : "",
+      e => { if (!many){ setTool(shown); return; } openFly(g, e.currentTarget); });
+    if (gi === 0) sep();
   });
+  sep();
+  add(glyph("magnet"), "Magnet – přichytit k cenám svíček", magnet ? "on" : "", () => { toggleMagnet(); });
+  add(glyph("eye"), hideDraw ? "Zobrazit kresby" : "Skrýt kresby", hideDraw ? "on" : "", () => { toggleHide(); });
+  add(glyph("trash"), "Smazat všechny kresby", "", () => clearAll());
+  sep();
+  add(glyph("undo"), "Zpět (Ctrl+Z)", "", undo).dataset.undo = "1";
+  add(glyph("redo"), "Znovu (Ctrl+Y)", "", redo).dataset.redo = "1";
+  updateUndo();
 }
+function toggleMagnet(){ magnet = !magnet; store.set("magnet", magnet); if (chart) chart.applyOptions({ crosshair:{ mode: magnet ? 1 : 0 } }); renderLeftBar(); }
+function toggleHide(){ hideDraw = !hideDraw; $("draw").style.display = hideDraw ? "none" : ""; renderLeftBar(); }
+function clearAll(){ if (drawings.length && confirm(`Smazat všechny kresby u ${symOf(current)[1]}? (Jde vrátit tlačítkem Zpět.)`)){ drawings = []; selected = null; saveDrawings(); updateSelBar(); } }
+
+function openFly(g, anchor){
+  closeFly();
+  const f = document.createElement("div"); f.className = "fly"; f.id = "fly";
+  g.sections.forEach(([title, ids]) => {
+    const h = document.createElement("div"); h.className = "flyH"; h.textContent = title; f.appendChild(h);
+    ids.forEach(id => {
+      const b = document.createElement("button"); b.className = "flyI" + (id === tool ? " on" : "");
+      b.innerHTML = glyph(id) + `<span>${esc(TOOL[id].name)}</span>`;
+      b.onclick = () => { closeFly(); setTool(id); };
+      f.appendChild(b);
+    });
+  });
+  document.body.appendChild(f);
+  const r = anchor.getBoundingClientRect();
+  f.style.left = (r.right + 6) + "px";
+  f.style.top = Math.max(8, Math.min(r.top, innerHeight - f.offsetHeight - 8)) + "px";
+  setTimeout(() => addEventListener("pointerdown", outsideFly), 0);
+}
+function outsideFly(e){ if (!e.target.closest("#fly")) closeFly(); }
+function closeFly(){ const f = $("fly"); if (f) f.remove(); removeEventListener("pointerdown", outsideFly); }
+
 function setTool(id){
   tool = id; pending = null; drawVer++;
+  const g = groupOf(id); if (g && id !== "cursor"){ lastInGroup[g.id] = id; store.set("lastTools", lastInGroup); }
   $("draw").classList.toggle("drawing", tool !== "cursor");
-  const hints = { trend:"Klikni na začátek a konec čáry", ray:"Klikni na začátek a směr paprsku", hline:"Klikni na cenu", vline:"Klikni na datum",
-    rect:"Klikni na dva protilehlé rohy", fib:"Klikni na začátek a konec pohybu", measure:"Klikni na začátek a konec měření", text:"Klikni, kam napsat text" };
-  $("hintBar").textContent = (hints[tool] || "") + " · Esc = zrušit";
+  const n = (TOOL[tool] || {}).n;
+  const hint = tool === "text" ? "Klikni, kam napsat text"
+    : n === 1 ? "Klikni na místo v grafu"
+    : n === 2 ? "Klikni na 2 body (nebo táhni)"
+    : n > 2 ? `Klikni postupně na ${n} body`
+    : n === -1 ? "Klikej body · dvojklik nebo Enter = hotovo"
+    : n === 0 ? "Kresli tažením" : "";
+  $("hintBar").textContent = (TOOL[tool] ? TOOL[tool].name + ": " : "") + hint + " · Esc = zrušit";
   $("hintBar").classList.toggle("show", tool !== "cursor");
   if (tool !== "cursor") selectDrawing(null);
   renderLeftBar();
@@ -909,11 +1080,267 @@ function idxToT(i){
   if (i >= n-1) return bars[n-1].t + (i - (n-1)) * avgStep();
   const lo = Math.floor(i); return bars[lo].t + (i - lo) * (bars[lo+1].t - bars[lo].t);
 }
-function toXY(pt){ const x = chart.timeScale().logicalToCoordinate(tToIdx(pt.t)); const y = mainSeries.priceToCoordinate(pt.p); return [x, y]; }
+const X = i => chart.timeScale().logicalToCoordinate(i);
+const Y = p => mainSeries.priceToCoordinate(p);
+function toXY(pt){ return [X(tToIdx(pt.t)), Y(pt.p)]; }
 function fromXY(x, y){
   let i = chart.timeScale().coordinateToLogical(x), p = mainSeries.coordinateToPrice(y);
   if (magnet){ const k = Math.round(i); const b = bars[k]; if (b){ i = k; p = [b.open, b.high, b.low, b.close].reduce((a, c) => Math.abs(c-p) < Math.abs(a-p) ? c : a); } }
   return { t: Math.round(idxToT(i)), p };
+}
+
+// ---- Rendering helpers ----
+const J = pts => pts.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
+const mid = (a, b) => [(a[0]+b[0])/2, (a[1]+b[1])/2];
+const dist = (a, b) => Math.hypot(b[0]-a[0], b[1]-a[1]);
+function extend(x1, y1, x2, y2, W, H, both){
+  const dx = x2-x1, dy = y2-y1;
+  if (Math.abs(dx) < 1e-6) return [x1, both ? 0 : y1, x1, dy > 0 ? H : 0];
+  const k2 = ((dx > 0 ? W : 0) - x1) / dx, xb = x1 + dx*k2, yb = y1 + dy*k2;
+  if (!both) return [x1, y1, xb, yb];
+  const k1 = ((dx > 0 ? 0 : W) - x1) / dx; return [x1 + dx*k1, y1 + dy*k1, xb, yb];
+}
+// Label position for a pattern point: above if it is a local high, below otherwise
+function lblAt(P, k, txt, col){
+  const prev = P[k-1] || P[k+1], next = P[k+1] || P[k-1];
+  const high = P[k][1] <= Math.min(prev[1], next[1]);
+  return `<text x="${P[k][0]}" y="${P[k][1] + (high ? -8 : 17)}" fill="${col}" font-size="12" font-weight="600" text-anchor="middle" font-family="system-ui,sans-serif">${esc(txt)}</text>`;
+}
+function ctx(d, P, W, H){
+  const c = d.color, sel = selected === d.id, sw = sel ? 2.2 : 1.4;
+  const o = { d, P, W, H, c, sel, sw, hit:"" };
+  o.ln = (x1, y1, x2, y2, ex = "", col = c, w = sw) => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${col}" stroke-width="${w}" ${ex}/>`;
+  o.pl = (pts, ex = "", col = c, w = sw) => `<polyline points="${J(pts)}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linejoin="round" stroke-linecap="round" ${ex}/>`;
+  o.pg = (pts, fill, ex = "") => `<polygon points="${J(pts)}" fill="${fill}" ${ex}/>`;
+  o.tag = (x, y, t, col = c, anchor = "start", size = 11) => `<text x="${x}" y="${y}" fill="${col}" font-size="${size}" text-anchor="${anchor}" font-family="system-ui,sans-serif">${esc(t)}</text>`;
+  o.box = (x, y, t, bg = c, fg = "#fff") => { const w = String(t).length * 6.3 + 14; return `<rect x="${x - w/2}" y="${y - 13}" width="${w}" height="19" rx="4" fill="${bg}"/><text x="${x}" y="${y + 1}" fill="${fg}" font-size="11" text-anchor="middle" font-family="system-ui,sans-serif">${esc(t)}</text>`; };
+  o.ext = (a, b, both) => extend(a[0], a[1], b[0], b[1], W, H, both);
+  o.hitLine = (x1, y1, x2, y2) => { o.hit += `<line class="hit" data-id="${d.id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="12"/>`; };
+  o.hitArea = (svgEl) => { o.hit += svgEl.replace("<", `<`).replace(/^<(\w+)/, `<$1 class="hitf" data-id="${d.id}"`); };
+  return o;
+}
+function chg(a, b){ return `${sign(b - a)} (${sign((b - a) / a * 100)} %)`; }
+function barsBetween(a, b){ return Math.round(tToIdx(b.t) - tToIdx(a.t)); }
+function volumeProfile(i0, i1, rows = 24){
+  i0 = Math.max(0, Math.floor(i0)); i1 = Math.min(bars.length - 1, Math.ceil(i1));
+  if (i1 <= i0) return null;
+  let lo = Infinity, hi = -Infinity;
+  for (let i = i0; i <= i1; i++){ lo = Math.min(lo, bars[i].low); hi = Math.max(hi, bars[i].high); }
+  if (!(hi > lo)) return null;
+  const step = (hi - lo) / rows, v = Array(rows).fill(0), up = Array(rows).fill(0);
+  for (let i = i0; i <= i1; i++){
+    const b = bars[i], tp = (b.high + b.low + b.close) / 3, k = Math.min(rows - 1, Math.floor((tp - lo) / step));
+    v[k] += b.volume || 0; if (b.close >= b.open) up[k] += b.volume || 0;
+  }
+  return { lo, step, v, up, max: Math.max(...v) || 1, poc: v.indexOf(Math.max(...v)) };
+}
+
+// ---- Renderers: one per tool, return SVG markup (P = pixel points, d = drawing) ----
+const R = {
+  trend:o => o.ln(...o.P[0], ...o.P[1]),
+  ray:o => o.ln(...o.ext(o.P[0], o.P[1])),
+  extended:o => o.ln(...o.ext(o.P[0], o.P[1], true)),
+  infoline:o => { const [a, b] = o.d.pts, [p, q] = o.P;
+    const ang = Math.round(Math.atan2(p[1] - q[1], q[0] - p[0]) * 180 / Math.PI);
+    return o.ln(...p, ...q) + o.box(q[0], q[1] - 12, `${chg(a.p, b.p)} · ${barsBetween(a, b)} svíček · ${ang}°`, "#1e2330", "#d6d9e0"); },
+  trendangle:o => { const [p, q] = o.P, ang = Math.atan2(p[1] - q[1], q[0] - p[0]), deg = Math.round(ang * 180 / Math.PI), r = 40;
+    const ex = p[0] + r * Math.cos(ang), ey = p[1] - r * Math.sin(ang);
+    return o.ln(...p, ...q) + o.ln(p[0], p[1], p[0] + 60, p[1], 'stroke-dasharray="4 3"', o.c, 1) +
+      `<path d="M${p[0] + r},${p[1]} A${r},${r} 0 0 ${ang > 0 ? 0 : 1} ${ex},${ey}" fill="none" stroke="${o.c}" stroke-width="1"/>` + o.tag(p[0] + r + 6, p[1] - 4, deg + "°"); },
+  hline:o => { const y = o.P[0][1]; o.hitLine(0, y, o.W, y);
+    return o.ln(0, y, o.W, y) + `<rect x="${o.W - 64}" y="${y - 9}" width="62" height="18" rx="3" fill="${o.c}"/>` + o.tag(o.W - 33, y + 4, fmt(o.d.pts[0].p), "#0f1117", "middle"); },
+  hray:o => { const [x, y] = o.P[0]; o.hitLine(x, y, o.W, y);
+    return o.ln(x, y, o.W, y) + `<rect x="${o.W - 64}" y="${y - 9}" width="62" height="18" rx="3" fill="${o.c}"/>` + o.tag(o.W - 33, y + 4, fmt(o.d.pts[0].p), "#0f1117", "middle"); },
+  vline:o => { const x = o.P[0][0]; o.hitLine(x, 0, x, o.H); return o.ln(x, 0, x, o.H); },
+  crossline:o => { const [x, y] = o.P[0]; o.hitLine(x, 0, x, o.H); o.hitLine(0, y, o.W, y); return o.ln(x, 0, x, o.H) + o.ln(0, y, o.W, y); },
+
+  parallel:o => { const [a, b, c] = o.P, k = (b[1] - a[1]) / ((b[0] - a[0]) || 1e-6), dy = c[1] - (a[1] + k * (c[0] - a[0]));
+    const a2 = [a[0], a[1] + dy], b2 = [b[0], b[1] + dy], m1 = [a[0], a[1] + dy/2], m2 = [b[0], b[1] + dy/2];
+    o.hitLine(...a2, ...b2); return o.pg([a, b, b2, a2], o.c + "1f") + o.ln(...a, ...b) + o.ln(...a2, ...b2) + o.ln(...m1, ...m2, 'stroke-dasharray="4 4"', o.c, 1); },
+  regression:o => { const [a, b] = o.d.pts; let i0 = Math.round(tToIdx(a.t)), i1 = Math.round(tToIdx(b.t)); if (i0 > i1) [i0, i1] = [i1, i0];
+    i0 = Math.max(0, i0); i1 = Math.min(bars.length - 1, i1); const n = i1 - i0 + 1; if (n < 3) return o.ln(...o.P[0], ...o.P[1]);
+    let sx = 0, sy = 0, sxy = 0, sxx = 0; for (let i = i0; i <= i1; i++){ const x = i - i0, y = bars[i].close; sx += x; sy += y; sxy += x*y; sxx += x*x; }
+    const sl = (n*sxy - sx*sy) / (n*sxx - sx*sx), ic = (sy - sl*sx) / n; let ss = 0; for (let i = i0; i <= i1; i++) ss += (bars[i].close - (ic + sl*(i - i0)))**2;
+    const sd = Math.sqrt(ss / n), x0 = X(i0), x1 = X(i1), f = v => Y(v), c0 = ic, c1 = ic + sl*(n - 1);
+    const up = [[x0, f(c0 + 2*sd)], [x1, f(c1 + 2*sd)]], dn = [[x0, f(c0 - 2*sd)], [x1, f(c1 - 2*sd)]];
+    o.hitLine(x0, f(c0), x1, f(c1));
+    return o.pg([up[0], up[1], dn[1], dn[0]], o.c + "1a") + o.ln(x0, f(c0), x1, f(c1)) + o.ln(...up[0], ...up[1], 'stroke-dasharray="4 3"', o.c, 1) + o.ln(...dn[0], ...dn[1], 'stroke-dasharray="4 3"', o.c, 1); },
+  flattb:o => { const [a, b, c] = o.P, y = c[1]; o.hitLine(a[0], y, b[0], y); return o.pg([a, b, [b[0], y], [a[0], y]], o.c + "1f") + o.ln(...a, ...b) + o.ln(a[0], y, b[0], y); },
+  disjoint:o => { const [a, b, c, d] = o.P; o.hitLine(...c, ...d); return o.pg([a, b, d, c], o.c + "1f") + o.ln(...a, ...b) + o.ln(...c, ...d); },
+
+  pitchfork:o => pitch(o, o.P[0]),
+  schiff:o => pitch(o, [o.P[0][0], (o.P[0][1] + o.P[1][1]) / 2]),
+  mschiff:o => pitch(o, mid(o.P[0], o.P[1])),
+  insidepf:o => pitch(o, mid(o.P[0], mid(o.P[1], o.P[2]))),
+
+  fib:o => { const [p, q] = o.P, x1 = Math.min(p[0], q[0]), x2 = Math.max(p[0], q[0]); let s = o.ln(...p, ...q, 'stroke-dasharray="4 3"', o.c, 1);
+    FIB.forEach((l, k) => { const price = o.d.pts[1].p + (o.d.pts[0].p - o.d.pts[1].p) * l, y = Y(price); if (y == null) return;
+      o.hitLine(x1, y, x2, y); s += o.ln(x1, y, x2, y, "", FIB_COL[k], 1.2) + o.tag(x1 + 4, y - 3, `${l} (${fmt(price)})`, FIB_COL[k]); }); return s; },
+  fibext:o => { const [A, B, C] = o.d.pts, [, , pc] = o.P, w = Math.max(80, Math.abs(o.P[1][0] - o.P[0][0])); let s = o.pl(o.P, 'stroke-dasharray="4 3"', o.c, 1);
+    [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618, 4.236].forEach((l, k) => { const price = C.p + (B.p - A.p) * l, y = Y(price); if (y == null) return;
+      o.hitLine(pc[0], y, pc[0] + w, y); s += o.ln(pc[0], y, pc[0] + w, y, "", FIB_COL[k], 1.2) + o.tag(pc[0] + w + 4, y + 4, `${l} (${fmt(price)})`, FIB_COL[k]); }); return s; },
+  fibchannel:o => { const [a, b, c] = o.P, k = (b[1] - a[1]) / ((b[0] - a[0]) || 1e-6), dy = c[1] - (a[1] + k * (c[0] - a[0])); let s = "";
+    [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618].forEach((l, j) => { const p = [a[0], a[1] + dy*l], q = [b[0], b[1] + dy*l], e = o.ext(p, q);
+      o.hitLine(...e); s += o.ln(...e, "", FIB_COL[j], 1.1) + o.tag(p[0] + 4, p[1] - 3, String(l), FIB_COL[j]); }); return s; },
+  fibtime:o => { const [a, b] = o.d.pts, i0 = tToIdx(a.t), di = tToIdx(b.t) - i0; let s = "";
+    [0, 1, 2, 3, 5, 8, 13, 21, 34, 55, 89, 144].forEach((n, k) => { const x = X(i0 + di*n); if (x == null || x < -5 || x > o.W + 5) return;
+      o.hitLine(x, 0, x, o.H); s += o.ln(x, 0, x, o.H, "", FIB_COL[k % FIB_COL.length], 1) + o.tag(x + 3, 12, String(n), FIB_COL[k % FIB_COL.length]); }); return s; },
+  fibfan:o => { const [p, q] = o.P; let s = o.ln(...p, ...q, 'stroke-dasharray="4 3"', o.c, 1);
+    [0.236, 0.382, 0.5, 0.618, 0.786].forEach((l, k) => { const e1 = o.ext(p, [q[0], p[1] + (q[1] - p[1]) * l]), e2 = o.ext(p, [p[0] + (q[0] - p[0]) * l, q[1]]);
+      s += o.ln(...e1, "", FIB_COL[k + 1], 1) + o.ln(...e2, "", FIB_COL[k + 1], 1); }); o.hitLine(...o.ext(p, q)); return s + o.ln(...o.ext(p, q), "", o.c, 1.2); },
+  fibtrendtime:o => { const [A, B, C] = o.d.pts, di = tToIdx(B.t) - tToIdx(A.t), ic = tToIdx(C.t); let s = o.pl(o.P, 'stroke-dasharray="4 3"', o.c, 1);
+    [0, 0.382, 0.5, 0.618, 1, 1.382, 1.618, 2, 2.382, 2.618, 3, 4.236].forEach((l, k) => { const x = X(ic + di*l); if (x == null || x < -5 || x > o.W + 5) return;
+      o.hitLine(x, 0, x, o.H); s += o.ln(x, 0, x, o.H, "", FIB_COL[k % FIB_COL.length], 1) + o.tag(x + 3, 12, String(l), FIB_COL[k % FIB_COL.length]); }); return s; },
+  fibcircles:o => { const [p, q] = o.P, r = dist(p, q); let s = o.ln(...p, ...q, 'stroke-dasharray="4 3"', o.c, 1);
+    [0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618].forEach((l, k) => { s += `<circle cx="${p[0]}" cy="${p[1]}" r="${r*l}" fill="none" stroke="${FIB_COL[(k + 1) % FIB_COL.length]}" stroke-width="1"/>`; });
+    o.hitArea(`<circle cx="${p[0]}" cy="${p[1]}" r="${r}" fill="transparent"/>`); return s; },
+  fibspiral:o => { const [p, q] = o.P, r0 = dist(p, q), a0 = Math.atan2(q[1] - p[1], q[0] - p[0]), b = Math.log(1.618034) / (Math.PI / 2), pts = [];
+    for (let th = -6 * Math.PI; th <= Math.PI * 1.5; th += 0.08){ const r = r0 * Math.exp(b * th); if (r > 4000) break; pts.push([p[0] + r * Math.cos(a0 + th), p[1] + r * Math.sin(a0 + th)]); }
+    o.hit += `<polyline class="hit" data-id="${o.d.id}" points="${J(pts)}" fill="none" stroke="transparent" stroke-width="10"/>`; return o.pl(pts) + o.ln(...p, ...q, 'stroke-dasharray="4 3"', o.c, 1); },
+  fibarcs:o => { const [p, q] = o.P, r = dist(p, q), a = Math.atan2(p[1] - q[1], p[0] - q[0]); let s = o.ln(...p, ...q, 'stroke-dasharray="4 3"', o.c, 1);
+    [0.236, 0.382, 0.5, 0.618, 0.786, 1].forEach((l, k) => { const rr = r*l, s1 = [q[0] + rr*Math.cos(a - Math.PI/2), q[1] + rr*Math.sin(a - Math.PI/2)], s2 = [q[0] + rr*Math.cos(a + Math.PI/2), q[1] + rr*Math.sin(a + Math.PI/2)];
+      s += `<path d="M${J([s1])} A${rr},${rr} 0 0 1 ${J([s2])}" fill="none" stroke="${FIB_COL[k + 1]}" stroke-width="1"/>`; }); return s; },
+  fibwedge:o => { const [c, a, b] = o.P, r = dist(c, a), a1 = Math.atan2(a[1] - c[1], a[0] - c[0]), a2 = Math.atan2(b[1] - c[1], b[0] - c[0]);
+    let s = o.ln(...c, ...a) + o.ln(...c, c[0] + r*Math.cos(a2), c[1] + r*Math.sin(a2)); let sweep = ((a2 - a1) + 4*Math.PI) % (2*Math.PI) < Math.PI ? 1 : 0;
+    [0.236, 0.382, 0.5, 0.618, 0.786, 1].forEach((l, k) => { const rr = r*l; s += `<path d="M${c[0] + rr*Math.cos(a1)},${c[1] + rr*Math.sin(a1)} A${rr},${rr} 0 0 ${sweep} ${c[0] + rr*Math.cos(a2)},${c[1] + rr*Math.sin(a2)}" fill="none" stroke="${FIB_COL[k + 1]}" stroke-width="1"/>`; }); return s; },
+  pitchfan:o => { const [p, a, b] = o.P; let s = o.ln(...a, ...b, 'stroke-dasharray="4 3"', o.c, 1);
+    FIB.forEach((l, k) => { const e = o.ext(p, [a[0] + (b[0] - a[0])*l, a[1] + (b[1] - a[1])*l]); s += o.ln(...e, "", FIB_COL[k], 1.1); if (k === 3) o.hitLine(...e); }); return s; },
+
+  gannbox:o => gannGrid(o, [0, 0.25, 0.382, 0.5, 0.618, 0.75, 1], false, false),
+  gannsqfixed:o => gannGrid(o, [0, 0.25, 0.5, 0.75, 1], true, false),
+  gannsquare:o => gannGrid(o, [0, 0.25, 0.5, 0.75, 1], true, true),
+  gannfan:o => { const [p, q] = o.P, dx = q[0] - p[0], dy = q[1] - p[1]; let s = "";
+    [[8,"1×8"],[4,"1×4"],[3,"1×3"],[2,"1×2"],[1,"1×1"],[1/2,"2×1"],[1/3,"3×1"],[1/4,"4×1"],[1/8,"8×1"]].forEach(([r, t], k) => {
+      const tgt = r >= 1 ? [p[0] + dx / r, p[1] + dy] : [p[0] + dx, p[1] + dy * r], e = o.ext(p, tgt);
+      s += o.ln(...e, "", r === 1 ? o.c : FIB_COL[k % FIB_COL.length], r === 1 ? o.sw : 1) + o.tag(tgt[0] + 3, tgt[1], t, FIB_COL[k % FIB_COL.length], "start", 10); if (r === 1) o.hitLine(...e); }); return s; },
+
+  xabcd:o => harmonic(o, ["X","A","B","C","D"]),
+  cypher:o => harmonic(o, ["X","A","B","C","D"]),
+  abcd:o => { const P = o.P, pts = o.d.pts; let s = o.pl(P) + o.ln(...P[0], ...P[2], 'stroke-dasharray="4 3"', o.c, 1) + o.ln(...P[1], ...P[3], 'stroke-dasharray="4 3"', o.c, 1);
+    const r1 = Math.abs((pts[2].p - pts[1].p) / ((pts[1].p - pts[0].p) || 1)), r2 = Math.abs((pts[3].p - pts[2].p) / ((pts[2].p - pts[1].p) || 1));
+    s += o.tag(...mid(P[0], P[2]), r1.toFixed(3), o.c, "middle", 10) + o.tag(...mid(P[1], P[3]), r2.toFixed(3), o.c, "middle", 10);
+    ["A","B","C","D"].forEach((l, k) => s += lblAt(P, k, l, o.c)); return s; },
+  hs:o => { const P = o.P; let s = o.pg([P[0], P[1], P[2]], o.c + "22") + o.pg([P[2], P[3], P[4]], o.c + "22") + o.pg([P[4], P[5], P[6]], o.c + "22") + o.pl(P);
+    const k = (P[4][1] - P[2][1]) / ((P[4][0] - P[2][0]) || 1e-6), ya = P[2][1] + k * (P[0][0] - P[2][0]), yb = P[2][1] + k * (P[6][0] - P[2][0]);
+    s += o.ln(P[0][0], ya, P[6][0], yb, 'stroke-dasharray="5 3"', o.c, 1.2);
+    return s + lblAt(P, 1, "Levé rameno", o.c) + lblAt(P, 3, "Hlava", o.c) + lblAt(P, 5, "Pravé rameno", o.c); },
+  tripattern:o => { const P = o.P; let s = o.pg(P, o.c + "1f") + o.pl(P);
+    s += o.ln(...o.ext(P[0], P[2]), 'stroke-dasharray="4 3"', o.c, 1) + o.ln(...o.ext(P[1], P[3]), 'stroke-dasharray="4 3"', o.c, 1);
+    ["A","B","C","D"].forEach((l, k) => s += lblAt(P, k, l, o.c)); return s; },
+  threedrives:o => { const P = o.P; let s = o.pl(P); [[1,"1"],[2,"A"],[3,"2"],[4,"B"],[5,"3"]].forEach(([k, l]) => s += lblAt(P, k, l, o.c)); return s; },
+  ewimp:o => wave(o, ["(1)","(2)","(3)","(4)","(5)"]),
+  ewcorr:o => wave(o, ["(A)","(B)","(C)"]),
+  ewtri:o => wave(o, ["(A)","(B)","(C)","(D)","(E)"]),
+  ewdouble:o => wave(o, ["(W)","(X)","(Y)"]),
+  ewtriple:o => wave(o, ["(W)","(X)","(Y)","(X)","(Z)"]),
+
+  cyclic:o => { const [a, b] = o.d.pts, i0 = tToIdx(a.t), di = tToIdx(b.t) - i0; let s = ""; if (Math.abs(di) < 0.5) return o.ln(...o.P[0], ...o.P[1]);
+    for (let k = 0; k < 300; k++){ const x = X(i0 + di*k); if (x == null) break;
+      if (di > 0 ? x > o.W + 5 : x < -5) break; if (x < -5 || x > o.W + 5) continue;
+      s += o.ln(x, 0, x, o.H, k ? 'stroke-dasharray="4 4"' : "", o.c, 1); if (k < 2) o.hitLine(x, 0, x, o.H); } return s; },
+  timecycles:o => { const [a, b] = o.d.pts, i0 = tToIdx(a.t), di = tToIdx(b.t) - i0, y = o.P[0][1]; let s = ""; if (Math.abs(di) < 0.5) return "";
+    for (let k = 0; k < 200; k++){ const x1 = X(i0 + di*k), x2 = X(i0 + di*(k+1)); if (x1 == null || x2 == null) break; if (Math.min(x1, x2) > o.W) break;
+      const r = Math.abs(x2 - x1) / 2; s += `<path d="M${x1},${y} A${r},${r} 0 0 1 ${x2},${y}" fill="${o.c}10" stroke="${o.c}" stroke-width="1"/>`; if (!k) o.hitLine(x1, y, x2, y); } return s; },
+  sine:o => { const [p, q] = o.P, half = q[0] - p[0], amp = q[1] - p[1], pts = []; if (Math.abs(half) < 2) return "";
+    for (let x = 0; x <= o.W; x += 3) pts.push([x, p[1] + amp * Math.sin(Math.PI / 2 * (x - p[0]) / half)]);
+    o.hit += `<polyline class="hit" data-id="${o.d.id}" points="${J(pts)}" fill="none" stroke="transparent" stroke-width="10"/>`; return o.pl(pts); },
+
+  long:o => position(o, true), short:o => position(o, false),
+  forecast:o => { const [a, b] = o.d.pts, [p, q] = o.P, col = b.p >= a.p ? UP : DN;
+    return o.ln(...p, ...q, 'stroke-dasharray="5 4"', col) + `<circle cx="${p[0]}" cy="${p[1]}" r="4" fill="${col}"/><circle cx="${q[0]}" cy="${q[1]}" r="4" fill="none" stroke="${col}" stroke-width="2"/>` +
+      o.box(q[0], q[1] + (b.p >= a.p ? -14 : 24), `${chg(a.p, b.p)} · ${barsBetween(a, b)} svíček`, col); },
+  sector:o => { const [c, a, b] = o.P, r = dist(c, a), a2 = Math.atan2(b[1] - c[1], b[0] - c[0]), e = [c[0] + r*Math.cos(a2), c[1] + r*Math.sin(a2)];
+    const a1 = Math.atan2(a[1] - c[1], a[0] - c[0]), sweep = ((a2 - a1) + 4*Math.PI) % (2*Math.PI) < Math.PI ? 1 : 0;
+    const path = `<path d="M${c[0]},${c[1]} L${a[0]},${a[1]} A${r},${r} 0 0 ${sweep} ${e[0]},${e[1]} Z" fill="${o.c}26" stroke="${o.c}" stroke-width="${o.sw}"/>`; o.hitArea(path); return path; },
+
+  avwap:o => { const i0 = Math.max(0, Math.ceil(tToIdx(o.d.pts[0].t))), pts = []; let pv = 0, vv = 0;
+    for (let i = i0; i < bars.length; i++){ const b = bars[i], tp = (b.high + b.low + b.close) / 3; pv += tp * (b.volume || 0); vv += b.volume || 0; if (vv) pts.push([X(i), Y(pv / vv)]); }
+    if (pts.length < 2) return ""; o.hit += `<polyline class="hit" data-id="${o.d.id}" points="${J(pts)}" fill="none" stroke="transparent" stroke-width="10"/>`;
+    const last = pts[pts.length - 1]; return o.pl(pts) + `<circle cx="${o.P[0][0]}" cy="${pts[0][1]}" r="3.5" fill="${o.c}"/>` + o.tag(last[0] + 4, last[1] - 4, "AVWAP " + fmt(mainSeries.coordinateToPrice(last[1]))); },
+  frvp:o => { const [a, b] = o.d.pts; let i0 = tToIdx(a.t), i1 = tToIdx(b.t); if (i0 > i1) [i0, i1] = [i1, i0]; return vprofile(o, i0, i1); },
+  avp:o => vprofile(o, tToIdx(o.d.pts[0].t), bars.length - 1),
+
+  prange:o => { const [a, b] = o.d.pts, [p, q] = o.P, col = b.p >= a.p ? UP : DN, x = (p[0] + q[0]) / 2, x1 = Math.min(p[0], q[0]), w = Math.abs(q[0] - p[0]), y1 = Math.min(p[1], q[1]), h = Math.abs(q[1] - p[1]);
+    const r = `<rect x="${x1}" y="${y1}" width="${w}" height="${h}" fill="${col}22" stroke="none"/>`; o.hitArea(r);
+    return r + o.ln(x, p[1], x, q[1], "", col) + o.ln(x1, p[1], x1 + w, p[1], "", col, 1) + o.ln(x1, q[1], x1 + w, q[1], "", col, 1) + o.box(x, (b.p >= a.p ? y1 - 6 : y1 + h + 20), chg(a.p, b.p), col); },
+  drange:o => { const [a, b] = o.d.pts, [p, q] = o.P, y = (p[1] + q[1]) / 2, y1 = Math.min(p[1], q[1]), h = Math.max(20, Math.abs(q[1] - p[1])), x1 = Math.min(p[0], q[0]), w = Math.abs(q[0] - p[0]);
+    const days = Math.round(Math.abs(b.t - a.t) / 86400), r = `<rect x="${x1}" y="${y1}" width="${w}" height="${h}" fill="${o.c}22" stroke="none"/>`; o.hitArea(r);
+    return r + o.ln(p[0], y, q[0], y) + o.ln(p[0], y1, p[0], y1 + h, "", o.c, 1) + o.ln(q[0], y1, q[0], y1 + h, "", o.c, 1) + o.box(x1 + w/2, y1 + h + 20, `${Math.abs(barsBetween(a, b))} svíček · ${days} dní`); },
+  measure:o => { const [a, b] = o.d.pts, [p, q] = o.P, up = b.p >= a.p, col = up ? UP : DN;
+    const x = Math.min(p[0], q[0]), y = Math.min(p[1], q[1]), w = Math.abs(q[0] - p[0]), h = Math.abs(q[1] - p[1]);
+    const r = `<rect x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}26" stroke="${col}" stroke-width="1"/>`; o.hitArea(r);
+    return r + o.ln(...p, ...q, 'stroke-dasharray="4 3"', col, 1) + o.box(x + w/2, up ? y - 8 : y + h + 18, `${chg(a.p, b.p)} · ${barsBetween(a, b)} svíček`, col); },
+
+  brush:o => o.pl(o.P, "", o.c, o.sel ? 3 : 2),
+  highlighter:o => o.pl(o.P, 'stroke-opacity=".35"', o.c, 14),
+  arrowm:o => { const [p, q] = o.P, L = dist(p, q) || 1, ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L, nx = -uy, ny = ux, hw = 9, sw = 3.5, hl = Math.min(18, L * 0.5);
+    const b = [q[0] - ux*hl, q[1] - uy*hl], pts = [[p[0] + nx*sw, p[1] + ny*sw], [b[0] + nx*sw, b[1] + ny*sw], [b[0] + nx*hw, b[1] + ny*hw], q, [b[0] - nx*hw, b[1] - ny*hw], [b[0] - nx*sw, b[1] - ny*sw], [p[0] - nx*sw, p[1] - ny*sw]];
+    const pg = o.pg(pts, o.c); o.hitArea(pg); return pg; },
+  arrow:o => { const [p, q] = o.P, L = dist(p, q) || 1, ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L, hl = 12, hw = 6;
+    const b = [q[0] - ux*hl, q[1] - uy*hl]; return o.ln(...p, ...b) + o.pg([q, [b[0] - uy*hw, b[1] + ux*hw], [b[0] + uy*hw, b[1] - ux*hw]], o.c); },
+  aup:o => { const [x, y] = o.P[0], pg = o.pg([[x, y + 4], [x + 10, y + 16], [x + 4, y + 16], [x + 4, y + 28], [x - 4, y + 28], [x - 4, y + 16], [x - 10, y + 16]], o.c); o.hitArea(pg); return pg; },
+  adown:o => { const [x, y] = o.P[0], pg = o.pg([[x, y - 4], [x + 10, y - 16], [x + 4, y - 16], [x + 4, y - 28], [x - 4, y - 28], [x - 4, y - 16], [x - 10, y - 16]], o.c); o.hitArea(pg); return pg; },
+  rect:o => { const [p, q] = o.P, r = `<rect x="${Math.min(p[0], q[0])}" y="${Math.min(p[1], q[1])}" width="${Math.abs(q[0] - p[0])}" height="${Math.abs(q[1] - p[1])}" fill="${o.c}33" stroke="${o.c}" stroke-width="${o.sel ? 2 : 1}"/>`; o.hitArea(r); return r; },
+  rrect:o => { const [a, b, c] = o.P, L = dist(a, b) || 1, nx = -(b[1] - a[1]) / L, ny = (b[0] - a[0]) / L, h = (c[0] - a[0]) * nx + (c[1] - a[1]) * ny;
+    const pg = o.pg([a, b, [b[0] + nx*h, b[1] + ny*h], [a[0] + nx*h, a[1] + ny*h]], o.c + "33", `stroke="${o.c}" stroke-width="${o.sel ? 2 : 1}"`); o.hitArea(pg); return pg; },
+  path:o => { const P = o.P; if (P.length < 2) return ""; const q = P[P.length - 1], p = P[P.length - 2], L = dist(p, q) || 1, ux = (q[0] - p[0]) / L, uy = (q[1] - p[1]) / L, b = [q[0] - ux*12, q[1] - uy*12];
+    return o.pl(P.slice(0, -1).concat([b])) + o.pg([q, [b[0] - uy*6, b[1] + ux*6], [b[0] + uy*6, b[1] - ux*6]], o.c); },
+  polyline:o => o.pl(o.P),
+  circle:o => { const [p, q] = o.P, c = `<circle cx="${p[0]}" cy="${p[1]}" r="${dist(p, q)}" fill="${o.c}26" stroke="${o.c}" stroke-width="${o.sw}"/>`; o.hitArea(c); return c; },
+  ellipse:o => { const [p, q] = o.P, e = `<ellipse cx="${(p[0] + q[0]) / 2}" cy="${(p[1] + q[1]) / 2}" rx="${Math.abs(q[0] - p[0]) / 2}" ry="${Math.abs(q[1] - p[1]) / 2}" fill="${o.c}26" stroke="${o.c}" stroke-width="${o.sw}"/>`; o.hitArea(e); return e; },
+  triangle:o => { const pg = o.pg(o.P, o.c + "33", `stroke="${o.c}" stroke-width="${o.sw}"`); o.hitArea(pg); return pg; },
+  arc:o => { const [a, b, c] = o.P, m = mid(a, b), k = [2*c[0] - m[0], 2*c[1] - m[1]]; return `<path d="M${J([a])} Q${J([k])} ${J([b])}" fill="none" stroke="${o.c}" stroke-width="${o.sw}"/>`; },
+  curve:o => { const [a, b, c] = o.P; return `<path d="M${J([a])} Q${J([c])} ${J([b])}" fill="none" stroke="${o.c}" stroke-width="${o.sw}"/>` + o.ln(...a, ...c, 'stroke-dasharray="2 3"', o.c, o.sel ? 1 : 0); },
+  dcurve:o => { const [a, b, c, d] = o.P; return `<path d="M${J([a])} C${J([c])} ${J([d])} ${J([b])}" fill="none" stroke="${o.c}" stroke-width="${o.sw}"/>`; },
+  text:o => { const t = `<text x="${o.P[0][0]}" y="${o.P[0][1]}" fill="${o.c}" font-size="14" font-family="system-ui,sans-serif" ${o.sel ? 'text-decoration="underline"' : ""}>${esc(o.d.text || "")}</text>`; o.hitArea(t); return t; },
+};
+// Shared renderers
+function pitch(o, O){
+  const [, a, b] = o.P, m = mid(a, b), dx = m[0] - O[0], dy = m[1] - O[1];
+  const e = o.ext(O, m), ea = o.ext(a, [a[0] + dx, a[1] + dy]), eb = o.ext(b, [b[0] + dx, b[1] + dy]);
+  o.hitLine(...e);
+  return o.pg([a, [ea[2], ea[3]], [eb[2], eb[3]], b], o.c + "14") + o.ln(...e) + o.ln(...ea, "", o.c, 1) + o.ln(...eb, "", o.c, 1) + o.ln(...a, ...b, "", o.c, 1) +
+    (O !== o.P[0] ? o.ln(...o.P[0], ...O, 'stroke-dasharray="3 3"', o.c, 1) : "");
+}
+function gannGrid(o, lv, diag, arcs){
+  const [p, q] = o.P, x1 = Math.min(p[0], q[0]), x2 = Math.max(p[0], q[0]), y1 = Math.min(p[1], q[1]), y2 = Math.max(p[1], q[1]), w = x2 - x1, h = y2 - y1;
+  const r = `<rect x="${x1}" y="${y1}" width="${w}" height="${h}" fill="${o.c}12" stroke="${o.c}" stroke-width="${o.sw}"/>`; o.hitArea(r); let s = r;
+  lv.forEach((l, k) => { if (l === 0 || l === 1) return; const col = FIB_COL[k % FIB_COL.length];
+    s += o.ln(x1 + w*l, y1, x1 + w*l, y2, 'stroke-dasharray="3 3"', col, 1) + o.ln(x1, y1 + h*l, x2, y1 + h*l, 'stroke-dasharray="3 3"', col, 1) + o.tag(x1 + w*l + 2, y1 - 3, String(l), col, "start", 9); });
+  if (diag) s += o.ln(x1, y2, x2, y1, "", o.c, 1) + o.ln(x1, y1, x2, y2, "", o.c, 1);
+  if (arcs) [0.25, 0.5, 0.75, 1].forEach(l => s += `<path d="M${x1},${y2 - h*l} A${w*l},${h*l} 0 0 1 ${x1 + w*l},${y2}" fill="none" stroke="${o.c}" stroke-width="1" stroke-opacity=".7"/>`);
+  return s;
+}
+function harmonic(o, L){
+  const P = o.P, pts = o.d.pts; if (P.length < 5) return o.pl(P);
+  let s = o.pg([P[0], P[1], P[2]], o.c + "26") + o.pg([P[2], P[3], P[4]], o.c + "26") + o.pl(P);
+  s += o.ln(...P[0], ...P[2], 'stroke-dasharray="4 3"', o.c, 1) + o.ln(...P[2], ...P[4], 'stroke-dasharray="4 3"', o.c, 1) + o.ln(...P[1], ...P[3], 'stroke-dasharray="4 3"', o.c, 1) + o.ln(...P[0], ...P[4], 'stroke-dasharray="4 3"', o.c, 1);
+  const r = (i, j, k, l) => Math.abs((pts[j].p - pts[i].p) / ((pts[l].p - pts[k].p) || 1)).toFixed(3);
+  s += o.tag(...mid(P[0], P[2]), r(1, 2, 0, 1), o.c, "middle", 10) + o.tag(...mid(P[1], P[3]), r(2, 3, 1, 2), o.c, "middle", 10) +
+       o.tag(...mid(P[2], P[4]), r(3, 4, 2, 3), o.c, "middle", 10) + o.tag(...mid(P[0], P[4]), r(1, 4, 0, 1), o.c, "middle", 10);
+  L.forEach((l, k) => s += lblAt(P, k, l, o.c)); return s;
+}
+function wave(o, L){ const P = o.P; let s = o.pl(P); L.forEach((l, k) => { if (P[k + 1]) s += lblAt(P, k + 1, l, o.c); }); return s; }
+function position(o, isLong){
+  const [E, T, S] = o.d.pts, [pe, pt, ps] = o.P, x1 = pe[0], x2 = Math.max(pt[0], pe[0] + 80), w = x2 - x1;
+  const prof = `<rect x="${x1}" y="${Math.min(pe[1], pt[1])}" width="${w}" height="${Math.abs(pt[1] - pe[1])}" fill="#26a69a33" stroke="none"/>`;
+  const loss = `<rect x="${x1}" y="${Math.min(pe[1], ps[1])}" width="${w}" height="${Math.abs(ps[1] - pe[1])}" fill="#ef535033" stroke="none"/>`;
+  o.hitArea(prof); o.hitArea(loss);
+  const rr = Math.abs(T.p - E.p) / (Math.abs(E.p - S.p) || 1), cx = x1 + w / 2;
+  const tPct = (T.p - E.p) / E.p * 100 * (isLong ? 1 : -1), sPct = (S.p - E.p) / E.p * 100 * (isLong ? 1 : -1);
+  return prof + loss + o.ln(x1, pe[1], x2, pe[1], "", "#9aa1b2", 1.2) +
+    o.box(cx, pt[1] + (pt[1] < pe[1] ? -6 : 20), `Cíl ${fmt(T.p)} (${sign(tPct)} %)`, "#26a69a") +
+    o.box(cx, ps[1] + (ps[1] < pe[1] ? -6 : 20), `Stop ${fmt(S.p)} (${sign(sPct)} %)`, "#ef5350") +
+    o.box(cx, pe[1] + 5, `${isLong ? "Long" : "Short"} ${fmt(E.p)} · R:R ${rr.toFixed(2)}`, "#1e2330", "#d6d9e0");
+}
+function vprofile(o, i0, i1){
+  const vp = volumeProfile(i0, i1); if (!vp) return "";
+  const xL = X(Math.max(0, i0)), xR = X(Math.min(bars.length - 1, i1)), span = Math.max(60, (xR - xL) * 0.7); let s = "";
+  vp.v.forEach((v, k) => { const yTop = Y(vp.lo + vp.step * (k + 1)), yBot = Y(vp.lo + vp.step * k), h = Math.max(1, yBot - yTop - 1), w = span * v / vp.max, wu = span * vp.up[k] / vp.max;
+    s += `<rect x="${xL}" y="${yTop}" width="${wu}" height="${h}" fill="#26a69a66"/><rect x="${xL + wu}" y="${yTop}" width="${w - wu}" height="${h}" fill="#ef535066"/>`; });
+  const yp = Y(vp.lo + vp.step * (vp.poc + 0.5)), box = `<rect x="${xL}" y="${Y(vp.lo + vp.step * vp.v.length)}" width="${Math.max(span, xR - xL)}" height="${Y(vp.lo) - Y(vp.lo + vp.step * vp.v.length)}" fill="transparent" stroke="${o.c}" stroke-opacity=".4" stroke-dasharray="3 3"/>`;
+  o.hitArea(box);
+  return box + s + o.ln(xL, yp, xL + Math.max(span, xR - xL), yp, "", "#ef5350", 1.2) + o.tag(xL + 4, yp - 3, "POC " + fmt(vp.lo + vp.step * (vp.poc + 0.5)), "#ef5350", "start", 10);
 }
 
 function renderDrawings(W, H){
@@ -924,56 +1351,17 @@ function renderDrawings(W, H){
   const all = pending ? [...drawings, pending] : drawings;
   for (const d of all){
     const P = d.pts.map(toXY);
-    if (P.some(([x, y]) => x == null || y == null || isNaN(x) || isNaN(y))) continue;
-    const c = d.color, id = d.id, sel = selected === id;
-    const line = (x1,y1,x2,y2,extra="") => `<line x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="${c}" stroke-width="${sel?2.5:1.6}" ${extra}/>` +
-      `<line class="hit" data-id="${id}" x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}" stroke="transparent" stroke-width="12"/>`;
-    const tag = (x, y, txt, col, anchor = "start") => `<text x="${x}" y="${y}" fill="${col}" font-size="11" text-anchor="${anchor}" font-family="system-ui,sans-serif">${esc(txt)}</text>`;
-    s += `<g>`;
-    if (d.type === "trend") s += line(P[0][0], P[0][1], P[1][0], P[1][1]);
-    else if (d.type === "ray"){
-      const [x1,y1] = P[0], [x2,y2] = P[1], dx = x2-x1, dy = y2-y1;
-      let xe = x2, ye = y2;
-      if (Math.abs(dx) > 0.01){ const k = ((dx > 0 ? W : 0) - x1) / dx; xe = x1 + dx*k; ye = y1 + dy*k; } else { ye = dy > 0 ? H : 0; }
-      s += line(x1, y1, xe, ye);
-    }
-    else if (d.type === "hline"){
-      const y = P[0][1]; s += line(0, y, W, y);
-      s += `<rect x="${W-64}" y="${y-9}" width="62" height="18" rx="3" fill="${c}"/>` + tag(W-33, y+4, fmt(d.pts[0].p), "#0f1117", "middle");
-    }
-    else if (d.type === "vline") s += line(P[0][0], 0, P[0][0], H);
-    else if (d.type === "rect"){
-      const x = Math.min(P[0][0], P[1][0]), y = Math.min(P[0][1], P[1][1]), w = Math.abs(P[1][0]-P[0][0]), h = Math.abs(P[1][1]-P[0][1]);
-      s += `<rect class="hitf" data-id="${id}" x="${x}" y="${y}" width="${w}" height="${h}" fill="${c}33" stroke="${c}" stroke-width="${sel?2:1}"/>`;
-    }
-    else if (d.type === "fib"){
-      const x1 = Math.min(P[0][0], P[1][0]), x2 = Math.max(P[0][0], P[1][0]);
-      s += `<line x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}" stroke="${c}" stroke-dasharray="4 3" stroke-width="1"/>`;
-      s += `<line class="hit" data-id="${id}" x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}" stroke="transparent" stroke-width="12"/>`;
-      FIB.forEach((l, k) => {
-        const price = d.pts[1].p + (d.pts[0].p - d.pts[1].p) * l, y = mainSeries.priceToCoordinate(price);
-        if (y == null) return;
-        s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${FIB_COL[k]}" stroke-width="1.2"/>`;
-        s += `<line class="hit" data-id="${id}" x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="transparent" stroke-width="10"/>`;
-        s += tag(x1 + 4, y - 3, `${l} (${fmt(price)})`, FIB_COL[k]);
-      });
-    }
-    else if (d.type === "measure"){
-      const [a, b] = d.pts, up = b.p >= a.p, col = up ? UP : DN;
-      const x = Math.min(P[0][0], P[1][0]), y = Math.min(P[0][1], P[1][1]), w = Math.abs(P[1][0]-P[0][0]), h = Math.abs(P[1][1]-P[0][1]);
-      const nb = Math.round(tToIdx(b.t) - tToIdx(a.t));
-      const txt = `${sign(b.p - a.p)} (${sign((b.p - a.p) / a.p * 100)} %) · ${nb} svíček`;
-      s += `<rect class="hitf" data-id="${id}" x="${x}" y="${y}" width="${w}" height="${h}" fill="${col}26" stroke="${col}" stroke-width="1"/>`;
-      s += `<line x1="${P[0][0]}" y1="${P[0][1]}" x2="${P[1][0]}" y2="${P[1][1]}" stroke="${col}" stroke-width="1" stroke-dasharray="4 3"/>`;
-      const lx = x + w/2, ly = up ? y - 8 : y + h + 16;
-      s += `<rect x="${lx-90}" y="${ly-13}" width="180" height="18" rx="3" fill="${col}"/>` + tag(lx, ly, txt, "#fff", "middle");
-    }
-    else if (d.type === "text"){
-      s += `<text class="hitf" data-id="${id}" x="${P[0][0]}" y="${P[0][1]}" fill="${c}" font-size="14" font-family="system-ui,sans-serif" ${sel ? 'text-decoration="underline"' : ""}>${esc(d.text || "")}</text>`;
-    }
-    if (sel) P.forEach(([x, y], k) => {
-      const hy = d.type === "vline" ? H/2 : y, hx = d.type === "hline" ? W/2 : x;
-      s += `<circle class="handle" data-id="${id}" data-pt="${k}" cx="${hx}" cy="${hy}" r="6" fill="#0f1117" stroke="${c}" stroke-width="2"/>`;
+    if (!P.length || P.some(([x, y]) => x == null || y == null || isNaN(x) || isNaN(y))) continue;
+    const r = R[d.type]; if (!r) continue;
+    const o = ctx(d, P, W, H);
+    let body = "";
+    try { body = r(o); } catch (e) { continue; }
+    // Generic hit area along the drawing's points, unless the renderer made its own
+    if (!o.hit && P.length > 1) o.hit = `<polyline class="hit" data-id="${d.id}" points="${J(P)}" fill="none" stroke="transparent" stroke-width="12"/>`;
+    s += `<g>${body}${o.hit}`;
+    if (o.sel && TOOL[d.type].n !== 0) P.forEach(([x, y], k) => {
+      const hy = d.type === "vline" ? H/2 : y, hx = (d.type === "hline") ? W/2 : x;
+      s += `<circle class="handle" data-id="${d.id}" data-pt="${k}" cx="${hx}" cy="${hy}" r="6" fill="#0f1117" stroke="${d.color}" stroke-width="2"/>`;
     });
     s += `</g>`;
   }
@@ -1021,15 +1409,24 @@ function updateSelBar(){
   $("selColor").value = d.color;
   $("selText").style.display = d.type === "text" ? "" : "none";
 }
-$("selColor").oninput = e => { const d = drawings.find(x => x.id === selected); if (d){ d.color = e.target.value; saveDrawings(); } };
+$("selColor").oninput = e => { const d = drawings.find(x => x.id === selected); if (d){ d.color = e.target.value; drawVer++; } };
+$("selColor").onchange = () => saveDrawings(); // one undo step per colour pick
 $("selDel").onclick = () => deleteSelected();
 $("selText").onclick = () => { const d = drawings.find(x => x.id === selected); if (!d) return; const t = prompt("Text:", d.text || ""); if (t != null && t.trim()){ d.text = t.trim(); saveDrawings(); } };
 function deleteSelected(){ if (selected == null) return; drawings = drawings.filter(d => d.id !== selected); selected = null; saveDrawings(); updateSelBar(); }
 
 function finishPending(){
   const d = pending; pending = null;
+  if (!d) return;
+  delete d._down; delete d._clicks; delete d._last;
   if (d.type === "text"){ const t = prompt("Text:", ""); if (!t || !t.trim()){ setTool("cursor"); return; } d.text = t.trim(); }
   drawings.push(d); saveDrawings(); setTool("cursor"); selectDrawing(d.id);
+}
+// Finish a click-by-click tool (polyline, path): drop the floating preview point
+function finishMulti(){
+  if (!pending) return;
+  pending.pts.pop();
+  if (pending.pts.length >= 2) finishPending(); else { pending = null; drawVer++; }
 }
 
 // Pointer handling on the drawing layer
@@ -1042,13 +1439,19 @@ svgEl.addEventListener("pointerdown", e => {
   const [x, y] = evXY(e);
   if (tool !== "cursor"){
     e.preventDefault();
-    const pt = fromXY(x, y);
+    const pt = fromXY(x, y), N = TOOL[tool].n;
     if (!pending){
-      pending = { id: Date.now(), type: tool, color: DEF_COLOR[tool], pts: POINTS[tool] === 1 ? [pt] : [pt, { ...pt }] };
-      pending._down = [x, y];
-      if (POINTS[tool] === 1) { finishPending(); return; }
+      if (N === 0){ pending = { id: Date.now(), type: tool, color: TOOL[tool].color, pts: [pt], _free: true }; pending._last = [x, y]; svgEl.setPointerCapture(e.pointerId); drawVer++; return; }
+      pending = { id: Date.now(), type: tool, color: TOOL[tool].color, pts: N === 1 ? [pt] : [pt, { ...pt }], _down: [x, y], _clicks: 1, _at: Date.now() };
+      if (N === 1){ finishPending(); return; }
       svgEl.setPointerCapture(e.pointerId);
-    } else { pending.pts[1] = pt; finishPending(); }
+    } else {
+      // Double click on a click-by-click tool = done
+      if (N === -1 && Date.now() - pending._at < 350 && Math.hypot(x - pending._down[0], y - pending._down[1]) < 8){ finishMulti(); return; }
+      pending.pts[pending.pts.length - 1] = pt; pending._clicks++; pending._down = [x, y]; pending._at = Date.now();
+      if (N > 0 && pending.pts.length >= N){ finishPending(); return; }
+      pending.pts.push({ ...pt });
+    }
     drawVer++;
     return;
   }
@@ -1062,7 +1465,11 @@ svgEl.addEventListener("pointerdown", e => {
 });
 svgEl.addEventListener("pointermove", e => {
   const [x, y] = evXY(e);
-  if (pending && pending.pts.length === 2){ pending.pts[1] = fromXY(x, y); drawVer++; return; }
+  if (pending){
+    if (pending._free){ if (e.buttons && Math.hypot(x - pending._last[0], y - pending._last[1]) > 3){ pending.pts.push(fromXY(x, y)); pending._last = [x, y]; drawVer++; } return; }
+    if (pending.pts.length > 1){ pending.pts[pending.pts.length - 1] = fromXY(x, y); drawVer++; }
+    return;
+  }
   if (!drag) return;
   const d = drawings.find(z => z.id === drag.id); if (!d) return;
   if (Math.hypot(x - drag.sx, y - drag.sy) > 3) drag.moved = true;
@@ -1076,12 +1483,24 @@ svgEl.addEventListener("pointermove", e => {
 });
 svgEl.addEventListener("pointerup", e => {
   const [x, y] = evXY(e);
-  if (pending && pending._down && Math.hypot(x - pending._down[0], y - pending._down[1]) > 8){ pending.pts[1] = fromXY(x, y); finishPending(); return; }
+  if (pending && pending._free){ if (pending.pts.length >= 2) finishPending(); else { pending = null; drawVer++; } return; }
+  // Press-and-drag places the next point on release (handy on phones)
+  if (pending && pending._down && Math.hypot(x - pending._down[0], y - pending._down[1]) > 8){
+    const N = TOOL[pending.type].n;
+    pending.pts[pending.pts.length - 1] = fromXY(x, y); pending._clicks++; pending._down = [x, y]; pending._at = 0;
+    if (N > 0 && pending.pts.length >= N) finishPending(); else { pending.pts.push(fromXY(x, y)); drawVer++; }
+    return;
+  }
   if (drag){ if (drag.moved) { saveDrawings(); justDragged = true; } drag = null; }
 });
+svgEl.addEventListener("contextmenu", e => { if (pending && TOOL[pending.type].n === -1){ e.preventDefault(); finishMulti(); } });
 addEventListener("keydown", e => {
   if (e.target.matches("input, select, textarea")) return;
-  if (e.key === "Escape"){ if (tool !== "cursor") setTool("cursor"); else selectDrawing(null); }
+  const mod = e.ctrlKey || e.metaKey;
+  if (mod && (e.key === "z" || e.key === "Z") && !e.shiftKey){ e.preventDefault(); undo(); return; }
+  if (mod && (e.key === "y" || e.key === "Y" || ((e.key === "z" || e.key === "Z") && e.shiftKey))){ e.preventDefault(); redo(); return; }
+  if (e.key === "Enter" && pending && TOOL[pending.type].n === -1){ finishMulti(); return; }
+  if (e.key === "Escape"){ closeFly(); if (tool !== "cursor") setTool("cursor"); else selectDrawing(null); }
   if ((e.key === "Delete" || e.key === "Backspace") && selected != null){ e.preventDefault(); deleteSelected(); }
 });
 
@@ -1426,7 +1845,7 @@ $("sheetBg").onclick = closeSheet;
 function sheetH(b, t){ const h = document.createElement("h4"); h.textContent = t; b.appendChild(h); }
 function sheetGrid(b, cls){ const g = document.createElement("div"); g.className = "grid" + (cls ? " " + cls : ""); b.appendChild(g); return g; }
 function chip(g, html, on, fn, extra){ const c = document.createElement("button"); c.className = "chip" + (on ? " on" : "") + (extra ? " " + extra : ""); c.innerHTML = html; c.onclick = fn; g.appendChild(c); return c; }
-const iconSvg = id => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">${ICON[id]}</svg>`;
+const iconSvg = id => `<svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${ICON[id] || ""}</svg>`;
 
 $("mSymBtn").onclick = () => { if (Date.now() - ($("mSymBtn")._swiped || 0) < 500) return; openSymSheet(); };
 // Symbol panel: timeframe + the whole list with prices (free quotes) to jump straight to any stock
@@ -1466,14 +1885,22 @@ const openSymSheet = () => openSheet(b => {
   requestAnimationFrame(() => { const on = box.querySelector(".on"); if (on) on.scrollIntoView({ block:"center" }); });
 });
 $("mDraw").onclick = () => openSheet(b => {
-  sheetH(b, "Kreslení");
-  const g = sheetGrid(b);
-  TOOLS.filter(t => t && !t[2]).forEach(([id, title]) => chip(g, iconSvg(id) + `<small>${esc(title.split(" /")[0])}</small>`, tool === id, () => { setTool(id); closeSheet(); }));
+  const g0 = sheetGrid(b);
+  chip(g0, iconSvg("cursor") + "<small>Kurzor</small>", tool === "cursor", () => { setTool("cursor"); closeSheet(); });
+  chip(g0, iconSvg("undo") + "<small>Zpět</small>", false, () => undo()).dataset.undo = "1";
+  chip(g0, iconSvg("redo") + "<small>Znovu</small>", false, () => redo()).dataset.redo = "1";
+  chip(g0, iconSvg("text") + "<small>Text</small>", tool === "text", () => { setTool("text"); closeSheet(); });
+  updateUndo();
+  GROUPS.filter(gr => gr.sections).forEach(gr => gr.sections.forEach(([title, ids]) => {
+    sheetH(b, title);
+    const g = sheetGrid(b);
+    ids.forEach(id => chip(g, iconSvg(id) + `<small>${esc(TOOL[id].name)}</small>`, tool === id, () => { setTool(id); closeSheet(); }));
+  }));
   sheetH(b, "Možnosti");
   const g2 = sheetGrid(b, "g3");
-  chip(g2, iconSvg("magnet") + "<small>Magnet</small>", magnet, () => { magnet = !magnet; store.set("magnet", magnet); if (chart) chart.applyOptions({ crosshair:{ mode: magnet ? 1 : 0 } }); renderLeftBar(); closeSheet(); });
-  chip(g2, iconSvg("eye") + `<small>${hideDraw ? "Zobrazit kresby" : "Skrýt kresby"}</small>`, hideDraw, () => { hideDraw = !hideDraw; $("draw").style.display = hideDraw ? "none" : ""; renderLeftBar(); closeSheet(); });
-  chip(g2, iconSvg("trash") + "<small>Smazat vše</small>", false, () => { closeSheet(); if (drawings.length && confirm(`Smazat všechny kresby u ${symOf(current)[1]}?`)){ drawings = []; selected = null; saveDrawings(); updateSelBar(); } }, "danger");
+  chip(g2, iconSvg("magnet") + "<small>Magnet</small>", magnet, () => { toggleMagnet(); closeSheet(); });
+  chip(g2, iconSvg("eye") + `<small>${hideDraw ? "Zobrazit kresby" : "Skrýt kresby"}</small>`, hideDraw, () => { toggleHide(); closeSheet(); });
+  chip(g2, iconSvg("trash") + "<small>Smazat vše</small>", false, () => { closeSheet(); clearAll(); }, "danger");
 });
 $("mInd").onclick = () => { renderIndDialog(); $("indDlg").showModal(); };
 $("mMore").onclick = () => openSheet(b => {
