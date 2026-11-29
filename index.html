@@ -381,6 +381,9 @@
 
 <script src="https://unpkg.com/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"></script>
 <script>
+// Extension points used by extras.js (portfolio, earnings, compare, alerts, sync…)
+const HOOKS = { afterDraw:[], afterQuotes:[], extraTickers:[], infoExtra:[], itemMenu:[], moreSheet:[], overlay:[] };
+const hookOverlay = (W, H) => HOOKS.overlay.map(f => { try { return f(W, H) || ""; } catch { return ""; } }).join("");
 // ================= State =================
 const DEFAULT = ["NASDAQ:AMZN","NYSE:UBER","NYSE:NU","NASDAQ:AMD","TSX:CSU","NASDAQ:ASML","NASDAQ:GOOGL","NASDAQ:META","NYSE:SPGI","NASDAQ:BKNG"];
 const TF = [["1min","1m"],["5min","5m"],["15min","15m"],["1h","1h"],["4h","4h"],["1day","D"],["1week","W"],["1month","M"]];
@@ -542,29 +545,31 @@ async function diskSet(k, v){ const d = await dbp; if (!d) return; try { d.trans
 const diskFresh = e => e && Date.now() - e.at < DISK_TTL && nyDate(e.at) === nyDate();
 let creditsUsed = 0;
 
-async function loadBars(force){
-  const key = current + "|" + interval;
+const loadBars = force => fetchBars(current, interval, force);
+// Candles for any symbol/timeframe (also used by compare and the extra charts), with memory + device cache
+async function fetchBars(sym, intv, force){
+  const key = sym + "|" + intv;
   const c = cache[key];
-  const maxAge = INTRADAY(interval) ? 120e3 : DISK_TTL;
-  if (!force && c && Date.now() - c.at < maxAge && (INTRADAY(interval) || nyDate(c.at) === nyDate())) return c.bars;
-  if (!force && !INTRADAY(interval)) {
+  const maxAge = INTRADAY(intv) ? 120e3 : DISK_TTL;
+  if (!force && c && Date.now() - c.at < maxAge && (INTRADAY(intv) || nyDate(c.at) === nyDate())) return c.bars;
+  if (!force && !INTRADAY(intv)) {
     const d = await diskGet(key);
     if (diskFresh(d)) { cache[key] = d; return d.bars; }
   }
   // Symbols the free Twelve Data plan doesn't cover are remembered for a week, so no credits are spent on them
   const noTD = store.get("tdNo", {});
-  if (/^(TVC|SP|CBOE|ECONOMICS|FRED):/.test(current) || (noTD[current] && Date.now() - noTD[current] < 7 * 864e5)) throw { unsupported: true };
+  if (/^(TVC|SP|CBOE|ECONOMICS|FRED):/.test(sym) || (noTD[sym] && Date.now() - noTD[sym] < 7 * 864e5)) throw { unsupported: true };
   if (!apiKey) throw { needKey: true };
   creditsUsed++;
-  const p = tdParams(current);
-  p.set("interval", interval); p.set("outputsize", "5000"); p.set("order", "asc"); p.set("timezone", "UTC"); p.set("apikey", apiKey);
+  const p = tdParams(sym);
+  p.set("interval", intv); p.set("outputsize", "5000"); p.set("order", "asc"); p.set("timezone", "UTC"); p.set("apikey", apiKey);
   const r = await fetch("https://api.twelvedata.com/time_series?" + p);
   const j = await r.json();
   if (j.status === "error" || !j.values){
-    if ([400, 403, 404].includes(j.code)){ noTD[current] = Date.now(); store.set("tdNo", noTD); throw { unsupported: true, message: j.message }; }
+    if ([400, 403, 404].includes(j.code)){ noTD[sym] = Date.now(); store.set("tdNo", noTD); throw { unsupported: true, message: j.message }; }
     throw { message: j.message || "Data se nepodařilo načíst.", code: j.code };
   }
-  const intr = INTRADAY(interval);
+  const intr = INTRADAY(intv);
   const out = j.values.map(v => {
     const t = Date.parse(intr ? v.datetime.replace(" ", "T") + "Z" : v.datetime + "T00:00:00Z") / 1000;
     return { t, time: intr ? localShift(t) : v.datetime.slice(0,10), open:+v.open, high:+v.high, low:+v.low, close:+v.close, volume: v.volume != null ? +v.volume : 0 };
@@ -780,6 +785,7 @@ function drawChart(){
 
   chart.subscribeCrosshairMove(p => renderLegend(p && p.time != null ? p : null));
   chart.subscribeClick(() => { if (tool === "cursor" && !justDragged) { selectDrawing(null); } justDragged = false; });
+  HOOKS.afterDraw.forEach(f => { try { f(); } catch (e) { console.warn(e); } });
   renderLegend(null);
   drawVer++;
 }
@@ -1383,7 +1389,7 @@ function drawLoop(){
 function renderLiq(W, H){
   const svg = $("liq");
   svg.setAttribute("width", W); svg.setAttribute("height", H); svg.style.width = W + "px"; svg.style.height = H + "px";
-  if (!liqData){ svg.innerHTML = ""; return; }
+  if (!liqData){ svg.innerHTML = hookOverlay(W, H); return; }
   let s = "";
   for (const l of liqData.levels){
     if (l.t2 != null && !l.swept) continue; // simply broken levels are left out to keep the chart clean
@@ -1398,7 +1404,7 @@ function renderLiq(W, H){
       s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="#9aa1b2" stroke-opacity=".45" stroke-width="1" stroke-dasharray="2 3"/>`;
     }
   }
-  svg.innerHTML = s;
+  svg.innerHTML = s + hookOverlay(W, H);
 }
 
 function selectDrawing(id){ selected = id; drawVer++; updateSelBar(); }
@@ -1629,7 +1635,7 @@ const COLS = ["description","exchange","currency","sector","industry","close","c
   "premarket_close","premarket_change","premarket_change_abs",
   "postmarket_close","postmarket_change","postmarket_change_abs",
   "volume","average_volume_30d_calc","update_mode","current_session","open","high","low",
-  "logoid","base_currency_logoid","currency_logoid","pricescale","type"];
+  "logoid","base_currency_logoid","currency_logoid","pricescale","type","earnings_release_next_date","earnings_release_date","market_cap_basic"];
 const LOGO = id => "https://s3-symbol-logo.tradingview.com/" + id + ".svg";
 // Number of decimals the instrument is quoted with (TradingView pricescale), max 5
 const dec = q => q && q.pricescale ? Math.min(5, Math.max(0, Math.round(Math.log10(q.pricescale)))) : 2;
@@ -1648,13 +1654,14 @@ function logoErr(img){ const i = document.createElement("i"); i.textContent = im
 let quotes = {};
 
 async function loadQuotes(){
-  const tickers = [...new Set([...list, current])].filter(t => t.includes(":"));
+  const tickers = [...new Set([...list, current, ...HOOKS.extraTickers.flatMap(f => f())])].filter(t => t.includes(":"));
   try {
     const r = await fetch("https://scanner.tradingview.com/global/scan", { method:"POST", body: JSON.stringify({ symbols:{ tickers }, columns: COLS }) });
     const j = await r.json();
     j.data.forEach(row => { const q = {}; COLS.forEach((c, i) => q[c] = row.d[i]); quotes[row.s] = q; });
   } catch (e) { /* offline: keep last values */ }
   renderList(); renderInfo(); mergeQuote();
+  HOOKS.afterQuotes.forEach(f => { try { f(); } catch (e) { console.warn(e); } });
 }
 
 function extSession(q){
@@ -1684,6 +1691,7 @@ function renderInfo(){
       <span class="${cls(q.change)}">${sign(q.change_abs)} ${sign(q.change)}%</span></div>
     <div class="when">${s ? "Při zavření" : "Obchodní seance"}${delayed}</div>
     ${ext}
+    ${HOOKS.infoExtra.map(f => f(q) || "").join("")}
     <div class="vol"><span>Objem<b>${vol(q.volume)}</b></span><span style="text-align:right">Prům. objem (30D)<b>${vol(q.average_volume_30d_calc)}</b></span></div>
     <div class="bar"><i style="width:${(ratio*100).toFixed(1)}%"></i></div>
   </div>`;
@@ -1768,6 +1776,7 @@ function itemMenu(full, sec, anchor){
     if (i < sec.items.length - 1) popBtn(p, "↓ Posunout dolů", () => { sec.items.splice(i, 1); sec.items.splice(i+1, 0, full); save(); renderList(); });
     const others = sections.filter(s => s !== sec);
     if (others.length){ popLbl(p, "Přesunout do"); others.forEach(s => popBtn(p, s.name, () => { sec.items.splice(sec.items.indexOf(full), 1); s.items.push(full); save(); renderList(); })); }
+    HOOKS.itemMenu.forEach(f => f(p, full));
     popLbl(p, "");
     popBtn(p, "Odebrat " + symOf(full)[1], () => { sec.items.splice(sec.items.indexOf(full), 1); save(); renderList(); }, "danger");
   });
@@ -1933,6 +1942,7 @@ $("mMore").onclick = () => openSheet(b => {
   const g4 = sheetGrid(b, "g3");
   chip(g4, "📷<small>Uložit obrázek</small>", false, () => { closeSheet(); $("shotBtn").click(); });
   chip(g4, "⚙<small>Nastavení</small>", false, () => { closeSheet(); openSettings(); });
+  HOOKS.moreSheet.forEach(f => f(g4));
   chip(g4, "☰<small>Seznam</small>", false, () => $("mBack").click());
 });
 
@@ -1965,5 +1975,6 @@ if ("serviceWorker" in navigator){
   navigator.serviceWorker.addEventListener("controllerchange", () => { if (hadController && !reloaded){ reloaded = true; location.reload(); } });
 }
 </script>
+<script src="extras.js"></script>
 </body>
 </html>
