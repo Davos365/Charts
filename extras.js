@@ -160,7 +160,7 @@ HOOKS.infoExtra.push(q => {
   const tot = posOf(current);
   const line = ({ n, ps }) => `<div style="display:flex;gap:6px;align-items:baseline;margin-top:3px"><span style="color:${pfColor(n)};font-weight:600;min-width:62px">${esc(n)}</span>
     <span style="flex:1">${qtyFmt(ps.qty)} ks · Ø ${fmt(ps.avg)} ${esc(ps.cur)}</span><b class="${cls(ps.plCZK)}">${ps.plCZK != null ? (ps.plCZK > 0 ? "+" : "") + czk(ps.plCZK) : "–"} <small>(${sign(ps.plPct)} %)</small></b></div>`;
-  return `<div class="xpos">💼 ${per.map(line).join("")}${per.length > 1 ? `<div style="display:flex;gap:6px;margin-top:5px;padding-top:4px;border-top:1px solid var(--line)"><span style="min-width:62px;font-weight:600">Celkem</span><span style="flex:1">${qtyFmt(tot.qty)} ks · ${czk(tot.valueCZK)}</span><b class="${cls(tot.plCZK)}">${tot.plCZK > 0 ? "+" : ""}${czk(tot.plCZK)} <small>(${sign(tot.plPct)} %)</small></b></div>` : ""}</div>`;
+  return `<div class="xpos">💼 ${per.map(line).join("")}</div>`;
 });
 // Dotted line at each portfolio's average purchase price in the chart.
 // For portfolios kept in CZK it is the break-even price at today's exchange rate.
@@ -898,6 +898,28 @@ const gear = el("button", { className:"btn", title:"Nastavení kresby (dvojklik 
 $("selBar").insertBefore(gear, $("selDel"));
 gear.onclick = () => { if (selected != null) openDrawSettings(selected); };
 svgEl.addEventListener("dblclick", e => { const id = e.target.dataset && e.target.dataset.id; if (tool !== "cursor" || !id || id === "quick") return; const d = drawings.find(x => String(x.id) === id); if (d){ selectDrawing(d.id); openDrawSettings(d.id); } });
+
+// =====================================================================
+// 11) RESIZABLE PANELS – drag the divider above the stock details and the left edge of the right panel
+// =====================================================================
+(() => {
+  const root = document.documentElement;
+  let curH = store.get("infoH", 230), curW = store.get("asideW", 340);
+  root.style.setProperty("--infoH", curH + "px"); root.style.setProperty("--asideW", curW + "px");
+  function drag(handle, move, end){
+    handle.addEventListener("pointerdown", e => {
+      e.preventDefault(); handle.setPointerCapture(e.pointerId); handle.classList.add("on");
+      const mv = ev => move(ev), up = () => { handle.classList.remove("on"); handle.removeEventListener("pointermove", mv); handle.removeEventListener("pointerup", up); end(); };
+      handle.addEventListener("pointermove", mv); handle.addEventListener("pointerup", up);
+    });
+  }
+  const aside = document.querySelector("aside");
+  drag($("infoDrag"), e => { const bottom = $("info").getBoundingClientRect().bottom, max = aside.getBoundingClientRect().height - 170;
+    curH = Math.round(Math.max(50, Math.min(max, bottom - e.clientY - 3))); root.style.setProperty("--infoH", curH + "px"); }, () => store.set("infoH", curH));
+  drag($("asideDrag"), e => { curW = Math.round(Math.max(250, Math.min(innerWidth * 0.55, innerWidth - e.clientX))); root.style.setProperty("--asideW", curW + "px"); }, () => store.set("asideW", curW));
+  $("infoDrag").ondblclick = () => { curH = 230; root.style.setProperty("--infoH", "230px"); store.set("infoH", 230); };
+  $("asideDrag").ondblclick = () => { curW = 340; root.style.setProperty("--asideW", "340px"); store.set("asideW", 340); };
+})();
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();

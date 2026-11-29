@@ -19,7 +19,7 @@
   :root { --bg:#0f1117; --panel:#161a23; --line:#262b38; --text:#d6d9e0; --muted:#7d8496; --accent:#3d7bfd; --up:#26a69a; --down:#ef5350; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
   html,body { margin:0; height:100%; background:var(--bg); color:var(--text); font:14px/1.4 system-ui,-apple-system,"Segoe UI",sans-serif; overscroll-behavior:none; }
-  .app { display:grid; grid-template-columns:44px 1fr 340px; grid-template-rows:auto 1fr auto; height:100vh; height:100dvh; background:var(--bg); }
+  .app { display:grid; grid-template-columns:44px 1fr var(--asideW, 340px); grid-template-rows:auto 1fr auto; height:100vh; height:100dvh; background:var(--bg); }
 
   /* Top toolbar */
   header.top { grid-column:1/4; display:flex; align-items:center; gap:6px; padding:6px 10px; padding-top:calc(6px + env(safe-area-inset-top)); border-bottom:1px solid var(--line); background:var(--panel); }
@@ -88,7 +88,7 @@
   #clock { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; margin-right:6px; white-space:nowrap; }
 
   /* Watchlist */
-  aside { grid-column:3; grid-row:2/4; border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; }
+  aside { grid-column:3; grid-row:2/4; border-left:1px solid var(--line); background:var(--panel); display:flex; flex-direction:column; min-height:0; position:relative; }
   aside h2 { font-size:13px; margin:0; padding:12px 14px 8px; color:var(--muted); font-weight:600; text-transform:uppercase; letter-spacing:.05em; display:flex; justify-content:space-between; align-items:center; }
   .close { display:none; background:none; border:0; color:var(--text); font-size:22px; cursor:pointer; }
   .add { display:flex; gap:6px; padding:0 14px 10px; }
@@ -139,7 +139,13 @@
   .card .t .logo2 { width:26px; height:26px; }
   .up { color:var(--up); } .dn { color:var(--down); }
 
-  #info { border-top:1px solid var(--line); margin-top:auto; }
+  #info { flex:0 0 var(--infoH, 230px); overflow:auto; min-height:50px; overscroll-behavior:contain; }
+  #info::-webkit-scrollbar { width:6px; } #info::-webkit-scrollbar-thumb { background:#2c3242; border-radius:3px; }
+  #infoDrag { flex:0 0 7px; margin-top:auto; cursor:row-resize; border-top:1px solid var(--line); position:relative; }
+  #infoDrag::after { content:""; position:absolute; left:50%; top:2px; width:34px; height:3px; margin-left:-17px; border-radius:2px; background:#2c3242; }
+  #infoDrag:hover::after, #infoDrag.on::after { background:var(--accent); }
+  #asideDrag { position:absolute; left:-4px; top:0; bottom:0; width:8px; cursor:col-resize; z-index:6; }
+  #asideDrag:hover, #asideDrag.on { background:linear-gradient(90deg, transparent 3px, var(--accent) 3px, var(--accent) 5px, transparent 5px); }
   .card { padding:12px 14px; font-variant-numeric:tabular-nums; }
   .card .t { font-size:18px; font-weight:700; }
   .card .d { color:var(--muted); font-size:12px; margin-top:2px; }
@@ -211,7 +217,7 @@
 
   @media (max-width: 760px) {
     .m-only { display:revert !important; }
-    .d-only, header.top, nav.left, .bottom, #info, .hint, .close, .shade { display:none !important; }
+    .d-only, header.top, nav.left, .bottom, #info, #infoDrag, #asideDrag, .hint, .close, .shade { display:none !important; }
     html, body { overflow:hidden; position:fixed; inset:0; width:100%; height:100%; }
     .app { position:fixed; inset:0; height:auto !important; }
     .app { grid-template-columns:1fr; grid-template-rows:auto 1fr; }
@@ -339,6 +345,7 @@
   </div>
 
   <aside>
+    <div id="asideDrag" title="Táhni pro změnu šířky · dvojklik = výchozí"></div>
     <h2>Seznamy <span><button class="dots" id="addSec" title="Nová sekce">＋ sekce</button><button class="close" id="close">×</button></span></h2>
     <form class="add" id="addForm">
       <input id="addInput" placeholder="Přidat, např. NASDAQ:TSLA" autocomplete="off" autocapitalize="characters">
@@ -346,6 +353,7 @@
       <button class="primary" type="submit">+</button>
     </form>
     <ul id="list"></ul>
+    <div id="infoDrag" title="Táhni nahoru/dolů · dvojklik = výchozí velikost"></div>
     <div id="info"></div>
     <div class="hint">Graf: Twelve Data · ceny v kartě: TradingView. Seznam a kresby se ukládají v tomto zařízení.</div>
   </aside>
