@@ -357,6 +357,16 @@ async function benchSeries(sym, inCZK, from){
     if (base == null) base = v; pts.push({ time: d, value: (v / base - 1) * 100 }); }
   return pts;
 }
+// Where a portfolio's chart starts: a date you chose, or automatically right after a big withdrawal
+// (more than 40 % of the invested money taken out at once), so it doesn't distort the comparison.
+function pfStart(n){
+  const meta = pfMeta[n] || {};
+  if (meta.start === "none") return null;
+  if (meta.start) return { d: meta.start, auto: false };
+  const h = pfHist[n] || []; let s = null;
+  for (let i = 1; i < h.length; i++) if (h[i - 1].cost - h[i].cost > 0.4 * h[i - 1].cost) s = { d: h[i].d, auto: true };
+  return s;
+}
 const PERF_RANGES = [["1M", 30], ["3M", 91], ["6M", 182], ["YTD", "ytd"], ["1R", 365], ["2R", 730], ["Vše", "all"]];
 function rangeStart(r){
   if (r === "all") return "0000-00-00";
@@ -390,14 +400,15 @@ function openPerf(){
     b.querySelectorAll("[data-m]").forEach(x => x.onclick = () => { mode = x.dataset.m; store.set("perfMode", mode); re(); });
     const from = rangeStart(range);
     names.forEach(n => {
-      const hAll = pfHist[n], last = hAll[hAll.length - 1], base = pfBase(n), c = pfColor(n), tpl = (last.v != null ? last.v : last.mv) - last.cost;
+      const st0 = pfStart(n), hAll = pfHist[n].filter(x => !st0 || x.d >= st0.d), last = hAll[hAll.length - 1], base = pfBase(n), c = pfColor(n), tpl = (last.v != null ? last.v : last.mv) - last.cost;
+      if (hAll.length < 2) return;
       // Start of the chosen period: last record on/before the start date (or the first record if the history is shorter)
       let i0 = 0; for (let i = 0; i < hAll.length; i++){ if (hAll[i].d <= from) i0 = i; else break; }
       const h = hAll.slice(i0), whole = i0 === 0 && from < hAll[0].d;
       const ret = twr(h, !(whole && range === "all")), myRet = ret[ret.length - 1].value;
       const box = el("div", { className:"xpf" });
       box.innerHTML = `<div class="xrow" style="margin:14px 0 6px"><b style="color:${c};font-size:16px">${esc(n)}</b>
-        <span class="xnote" style="margin:0">od ${new Date(h[0].d).toLocaleDateString("cs-CZ")}${whole && range !== "all" ? " (kratší historie)" : ""} · hodnota <b>${base === "CZK" ? czk(last.mv) : money(last.mv)}</b> · vloženo ${base === "CZK" ? czk(last.cost) : money(last.cost)} · celkový P/L <b class="${cls(tpl)}">${base === "CZK" ? (tpl > 0 ? "+" : "") + czk(tpl) : sign(tpl) + " USD"}</b></span>
+        <span class="xnote" style="margin:0">od ${new Date(h[0].d).toLocaleDateString("cs-CZ")}${whole && range !== "all" ? " (kratší historie)" : ""}${st0 ? ` <span title="Začátek grafu (velký výběr se nepočítá)">· start ${new Date(st0.d).toLocaleDateString("cs-CZ")}${st0.auto ? " – po velkém výběru" : ""}</span>` : ""} <select data-st="${esc(n)}" title="Začátek grafu pro „Vše“" style="font-size:11px;padding:1px 4px"><option value="">📅 start: auto</option><option value="none" ${(pfMeta[n] || {}).start === "none" ? "selected" : ""}>od začátku historie</option><option value="custom" ${(pfMeta[n] || {}).start && (pfMeta[n] || {}).start !== "none" ? "selected" : ""}>vlastní datum…</option></select> · hodnota <b>${base === "CZK" ? czk(last.mv) : money(last.mv)}</b> · vloženo ${base === "CZK" ? czk(last.cost) : money(last.cost)} · celkový P/L <b class="${cls(tpl)}">${base === "CZK" ? (tpl > 0 ? "+" : "") + czk(tpl) : sign(tpl) + " USD"}</b></span>
         <span style="flex:1"></span><span class="xnote" style="margin:0" data-res>Výkonnost <b class="${cls(myRet)}">${sign(myRet)} %</b> · SPY …</span></div>
         <div style="position:relative;height:230px;border:1px solid var(--line);border-radius:8px;overflow:hidden" data-c></div><div class="xnote" data-sub style="margin-top:4px"></div>`;
       b.appendChild(box);
@@ -410,7 +421,9 @@ function openPerf(){
         charts.push(ch);
         if (mode === "czk"){
           // My value vs. "every deposit/withdrawal bought/sold SPY on the same day"
-          const val = x => x.v != null ? x.v : x.mv, res = box.querySelector("[data-res]");
+          // Realised gains booked before the start of the chart (e.g. before a big withdrawal) don't belong to this period
+          const rz0 = (h[0].v != null ? h[0].v : h[0].mv) - h[0].mv;
+          const val = x => (x.v != null ? x.v : x.mv) - rz0, res = box.querySelector("[data-res]");
           const mine = h.map(x => ({ time: x.d, value: val(x) })), invested = h.map(x => ({ time: x.d, value: x.cost }));
           const ps = ch.addSeries(LC.AreaSeries, { lineColor:c, topColor:c + "44", bottomColor:c + "05", lineWidth:2, priceLineVisible:false, title:n });
           ps.setData(mine);
@@ -446,6 +459,9 @@ function openPerf(){
         ch.timeScale().fitContent();
       });
     });
+    b.querySelectorAll("select[data-st]").forEach(s => s.onchange = () => { const n = s.dataset.st; let v = s.value;
+      if (v === "custom"){ const cur = (pfStart(n) || {}).d || (pfHist[n][0] || {}).d || ""; v = prompt(`Od kterého dne má graf ${n} začínat? (RRRR-MM-DD)`, cur); if (!v || !/^\d{4}-\d{2}-\d{2}$/.test(v.trim())) return re(); v = v.trim(); }
+      pfMeta[n] = { ...(pfMeta[n] || {}) }; if (v) pfMeta[n].start = v; else delete pfMeta[n].start; store.set("pfMeta", pfMeta); re(); });
     if (names.length && mode === "czk") b.appendChild(el("p", { className:"xnote" }, "Bílá čára ukazuje, kolik bys měl, kdyby každý tvůj vklad (a výběr) ve stejný den koupil (prodal) SPY – na začátku období je v SPY stejná částka jako v portfoliu, u „Vše“ první vklad. Započítává tedy i načasování vkladů. Hodnota portfolia zahrnuje i realizované zisky a dividendy. Portfolia vedená v Kč se srovnávají se SPY přepočteným na Kč (včetně vlivu kurzu). Historie pochází ze Stocktrackeru a aplikace každý den, kdy ji otevřeš, přidá aktuální hodnotu."));
     else     if (names.length) b.appendChild(el("p", { className:"xnote" }, "Obě čáry začínají na 0 % na začátku zvoleného období. „Vše“ = od prvního dne historie portfolia (včetně zisku/ztráty prvního dne). Výkonnost je časově vážená (TWR): vklady a výběry se nepočítají jako zisk, takže je férově srovnatelná s indexem. Portfolia vedená v Kč se porovnávají se SPY přepočteným na Kč (včetně vlivu kurzu). Historie pochází ze Stocktrackeru (list Portfolio History) a aplikace každý den, kdy ji otevřeš, přidá aktuální hodnotu. SPY stojí 1 kredit Twelve Data denně (+1 za kurz USD/CZK)."));
   }, true);
