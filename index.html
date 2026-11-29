@@ -68,6 +68,11 @@
   #legend .ttl small { color:var(--muted); font-weight:400; margin-left:6px; }
   #legend .row span { margin-right:8px; }
   #legend .lbl { color:var(--muted); }
+  .eye { pointer-events:auto; cursor:pointer; display:inline-flex; vertical-align:-3px; margin-right:5px; color:var(--muted); opacity:.55; padding:1px; border-radius:3px; }
+  .eye:hover { opacity:1; background:#ffffff14; color:var(--text); }
+  .eye svg { width:15px; height:15px; }
+  #legend .row.off .lbl { opacity:.5; text-decoration:line-through; }
+  #legend .row.off .eye { opacity:.9; }
   .paneTag { position:absolute; left:8px; top:3px; font-size:11px; z-index:3; pointer-events:none; opacity:.9; }
   #msg { position:absolute; inset:0; display:none; align-items:center; justify-content:center; text-align:center; padding:24px; color:var(--muted); z-index:5; background:var(--bg); }
   #msg.show { display:flex; }
@@ -718,6 +723,7 @@ function drawChart(){
   let pane = 0;
   for (const ind of inds){
     const def = IND[ind.type]; if (!def) continue;
+    if (ind.hidden){ legendSeries.push({ ind, label: def.label(paramsOf(ind)), series: [], vals: [], off: true, pane: 0 }); continue; }
     if (ind.type === "liq"){
       const p = paramsOf(ind);
       liqData = { ...liquidity(bars, p), color: ind.color || def.color };
@@ -781,13 +787,20 @@ function drawChart(){
   }
   const panes = chart.panes(), nSub = panes.length - 1;
   panes.forEach((p, i) => p.setStretchFactor(i === 0 ? Math.max(4.5, nSub * 2.2) : 1));
-  requestAnimationFrame(() => legendSeries.filter(L => L.pane).forEach(L => {
-    const el = chart && chart.panes()[L.pane] && chart.panes()[L.pane].getHTMLElement(); if (!el) return;
-    el.style.position = "relative";
-    const tag = document.createElement("div"); tag.className = "paneTag";
-    el.appendChild(tag); L.tag = tag;
+  // Labels inside indicator panes; the pane elements may appear a few frames later
+  const myChart = chart, tagPanes = (n = 0) => {
+    if (chart !== myChart) return;
+    const todo = legendSeries.filter(L => L.pane && !L.tag);
+    todo.forEach(L => {
+      const el = chart.panes()[L.pane] && chart.panes()[L.pane].getHTMLElement(); if (!el) return;
+      el.style.position = "relative";
+      const tag = document.createElement("div"); tag.className = "paneTag";
+      el.appendChild(tag); L.tag = tag;
+    });
     renderLegend(null);
-  }));
+    if (legendSeries.some(L => L.pane && !L.tag) && n < 300) requestAnimationFrame(() => tagPanes(n + 1));
+  };
+  requestAnimationFrame(() => tagPanes());
 
   if (keepRange) chart.timeScale().setVisibleLogicalRange(keepRange);
   else { const n = bars.length; chart.timeScale().setVisibleLogicalRange({ from: Math.max(0, n - (mobile() ? 90 : 180)), to: n + 6 }); }
@@ -817,14 +830,23 @@ function renderLegend(p){
   const tfl = (TF.find(t => t[0] === interval) || [,""])[1];
   let h = `<div class="ttl">${esc(sym)}<small>${esc(ex)} · ${tfl}</small></div>
     <div class="row"><span class="lbl">O</span><span class="${c}">${fmt(b.open)}</span><span class="lbl">H</span><span class="${c}">${fmt(b.high)}</span><span class="lbl">L</span><span class="${c}">${fmt(b.low)}</span><span class="lbl">C</span><span class="${c}">${fmt(b.close)}</span><span class="${cls(ch)}">${sign(ch)} (${sign(chp)}%)</span></div>`;
+  const eye = L => `<span class="eye" data-eye="${inds.indexOf(L.ind)}" title="${L.off ? "Zobrazit" : "Skrýt"}"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 10S5 4 10 4s8.5 6 8.5 6-3.5 6-8.5 6S1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/>${L.off ? `<path d="M3 17L17 3"/>` : ""}</svg></span>`;
   const valHtml = L => L.vals.map(v => { const d = v.s.dataByIndex(i); return `<span style="color:${v.color}">${d && d.value != null ? fmt(d.value, v.dec ?? 2) + (v.suffix === "CUR" ? " " + ((quotes[current] && quotes[current].currency) || "") : (v.suffix || "")) : "–"}</span>`; }).join(" ");
   for (const L of legendSeries){
-    if (L.pane){ if (L.tag) L.tag.innerHTML = `<span style="color:#9aa1b2">${esc(L.label)}</span> ${valHtml(L)}`; continue; }
-    if (L.vol){ h += `<div class="row"><span class="lbl">${esc(L.label)}</span><span>${vol(b.volume)}</span></div>`; continue; }
-    h += `<div class="row"><span class="lbl">${esc(L.label)}</span>${valHtml(L)}</div>`;
+    if (L.pane){ if (L.tag) L.tag.innerHTML = `${eye(L)}<span style="color:#9aa1b2">${esc(L.label)}</span> ${valHtml(L)}`; continue; }
+    if (L.off){ h += `<div class="row off">${eye(L)}<span class="lbl">${esc(L.label)}</span></div>`; continue; }
+    if (L.vol){ h += `<div class="row">${eye(L)}<span class="lbl">${esc(L.label)}</span><span>${vol(b.volume)}</span></div>`; continue; }
+    h += `<div class="row">${eye(L)}<span class="lbl">${esc(L.label)}</span>${valHtml(L)}</div>`;
   }
   $("legend").innerHTML = h;
 }
+// Eye icon in the legend: show / hide an indicator with one click
+document.addEventListener("pointerdown", e => {
+  const ey = e.target.closest && e.target.closest("[data-eye]"); if (!ey) return;
+  e.stopPropagation(); e.preventDefault();
+  const ind = inds[+ey.dataset.eye]; if (!ind) return;
+  ind.hidden = !ind.hidden; save(); drawChart();
+}, true);
 
 // Keep the newest candle in step with the live (free) TradingView quote
 function mergeQuote(){

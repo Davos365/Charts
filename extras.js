@@ -1007,7 +1007,7 @@ svgEl.addEventListener("dblclick", e => { const id = e.target.dataset && e.targe
 // =====================================================================
 // 12) FUNDAMENTALS & DIVIDENDS – from TradingView's scanner (free, no API credits)
 // =====================================================================
-const FCOLS = ["price_earnings_ttm","market_cap_basic","earnings_per_share_diluted_ttm","total_revenue_ttm","total_revenue_yoy_growth_ttm",
+const FCOLS = ["price_earnings_ttm","non_gaap_price_to_earnings_per_share_forecast_next_fy","earnings_per_share_forecast_next_fy","market_cap_basic","earnings_per_share_diluted_ttm","total_revenue_ttm","total_revenue_yoy_growth_ttm",
   "gross_margin_ttm","operating_margin_ttm","net_margin_ttm","return_on_equity_fq","debt_to_equity_fq","beta_1_year",
   "price_52_week_high","price_52_week_low","price_target_average","Recommend.All","country","sector","currency","close","change",
   "dividends_yield_current","dividend_payout_ratio_ttm","dps_common_stock_prim_issue_fy","ex_dividend_date_upcoming","ex_dividend_date_recent",
@@ -1016,7 +1016,7 @@ const FCOLS = ["price_earnings_ttm","market_cap_basic","earnings_per_share_dilut
 let fund = store.get("fundCache", {}), fundAt = store.get("fundAt", 0), fundBusy = false;
 async function loadFund(force){
   const syms = [...new Set([...allItems(), ...heldSyms()])].filter(s => s.includes(":"));
-  const missing = syms.filter(s => !fund[s]);
+  const missing = syms.filter(s => !fund[s] || !(FCOLS[1] in fund[s]));
   if (fundBusy || (!force && !missing.length && Date.now() - fundAt < 15 * 60e3)) return;
   fundBusy = true;
   try {
@@ -1069,6 +1069,7 @@ HOOKS.infoExtra.push(q => {
   let s = `<details class="fbox" data-fb="f" ${openState.f ? "open" : ""}><summary>Fundamenty</summary><div class="fgrid">
     <span>Tržní kapitalizace</span><span>${bigNum(f.market_cap_basic)} ${esc(f.currency || "")}</span>
     <span>P/E (TTM)</span><span>${f.price_earnings_ttm != null ? fmt(f.price_earnings_ttm, 1) : "–"}</span>
+    <span>Forward P/E</span><span>${f.non_gaap_price_to_earnings_per_share_forecast_next_fy != null ? fmt(f.non_gaap_price_to_earnings_per_share_forecast_next_fy, 1) : "–"}</span>
     <span>EPS (TTM)</span><span>${f.earnings_per_share_diluted_ttm != null ? fmt(f.earnings_per_share_diluted_ttm) : "–"}</span>
     <span>Tržby (TTM)</span><span>${bigNum(f.total_revenue_ttm)} <small class="${cls(f.total_revenue_yoy_growth_ttm)}">${f.total_revenue_yoy_growth_ttm != null ? sign(f.total_revenue_yoy_growth_ttm) + " %" : ""}</small></span>
     <span>Marže hrubá / provozní / čistá</span><span>${pct(f.gross_margin_ttm, 0)} / ${pct(f.operating_margin_ttm, 0)} / ${pct(f.net_margin_ttm, 0)}</span>
@@ -1111,35 +1112,43 @@ function collectEvents(onlyHeld){
   return ev.sort((a, b) => a.t - b.t);
 }
 const EV_TXT = { earn:"📅 Výsledky", ex:"✂️ Ex-dividend (poslední den nákupu je den předtím)", pay:"💰 Výplata dividendy" };
+// Dividend per portfolio in CZK: [{ n, v }] for every portfolio holding the stock
+const divPerPf = (s, amt, cur, names = pfNames()) => { const fx = toCZK(cur || "USD"); if (!amt || !fx) return []; return names.map(n => ({ n, v: ((portfolios[n][s] || {}).qty || 0) * amt * fx })).filter(x => x.v > 0); };
+const pfAmts = list => list.map(x => `<span style="color:${pfColor(x.n)}">${esc(x.n)}</span> <b>${czk(x.v)}</b>`).join(" · ");
 function checkEventAlerts(){
   const told = store.get("evTold", {}), soon = Date.now() / 1000 + 36 * 3600; let ch = false;
   for (const e of collectEvents(true)){
     const k = e.s + e.kind + e.t; if (told[k] || e.t > soon) continue;
     told[k] = 1; ch = true;
-    const fx = toCZK(e.cur || "USD"), my = e.amt && fx ? heldQty(e.s) * e.amt * fx : null;
-    notify(`${symOf(e.s)[1]}: ${EV_TXT[e.kind].split(" (")[0].replace(/^\S+ /, "")} ${dshort(e.t)}`, my ? `Odhad pro tvoje pozice: ${czk(my)}` : "Zítra / dnes");
+    const per = e.kind === "earn" ? [] : divPerPf(e.s, e.amt, e.cur);
+    notify(`${symOf(e.s)[1]}: ${EV_TXT[e.kind].split(" (")[0].replace(/^\S+ /, "")} ${dshort(e.t)}`, per.length ? per.map(x => `${x.n}: ${czk(x.v)}`).join(", ") : "Zítra / dnes");
   }
   if (ch) store.set("evTold", told);
 }
 function openCalendar(){
-  let onlyHeld = store.get("calHeld", true);
+  let scope = store.get("calScope", "held"); if (scope !== "all" && scope !== "held" && !portfolios[scope]) scope = "held";
   modal("Kalendář událostí", (b, re) => {
-    const ev = collectEvents(onlyHeld);
-    b.innerHTML = `<div class="chips"><button data-h="1" class="${onlyHeld ? "on" : ""}">Jen moje portfolia</button><button data-h="0" class="${!onlyHeld ? "on" : ""}">Celý seznam</button></div>`;
+    const names = scope === "all" || scope === "held" ? pfNames() : [scope];
+    let ev = collectEvents(scope !== "all");
+    if (names.length === 1) ev = ev.filter(e => ((portfolios[scope][e.s] || {}).qty || 0) > 0);
+    b.innerHTML = `<div class="chips">${[["held", "Všechna portfolia"], ...pfNames().map(n => [n, n]), ["all", "Celý seznam"]].map(([v, l]) => `<button data-h="${esc(v)}" class="${scope === v ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
+    // Dividends paid out in the next 30 days, per portfolio
+    const sums = {}; ev.filter(e => e.kind === "pay" && e.t * 1000 - Date.now() < 30 * 864e5).forEach(e => divPerPf(e.s, e.amt, e.cur, names).forEach(x => sums[x.n] = (sums[x.n] || 0) + x.v));
+    if (Object.keys(sums).length) b.innerHTML += `<div class="xsum">${Object.entries(sums).map(([n, v]) => `<div><small style="color:${pfColor(n)}">${esc(n)} – výplaty do 30 dní</small><b>${czk(v)}</b></div>`).join("")}</div>`;
     if (!ev.length) b.innerHTML += `<p class="xnote">Žádné nadcházející události${Object.keys(fund).length ? "" : " (data se načítají…)"}.</p>`;
     let lastWeek = "";
     const tbl = el("table", { className:"xt" }); let body = "";
     for (const e of ev){
       const d = new Date(e.t * 1000), wk = (() => { const m = new Date(d); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m.toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" }); })();
       if (wk !== lastWeek){ body += `<tr><td colspan="4" style="color:var(--muted);font-size:11px;text-transform:uppercase;padding-top:12px">Týden od ${wk}</td></tr>`; lastWeek = wk; }
-      const days = Math.ceil((e.t * 1000 - Date.now()) / 864e5), fx = toCZK(e.cur || "USD"), my = e.kind !== "earn" && e.amt && fx && heldQty(e.s) ? heldQty(e.s) * e.amt * fx : null;
+      const days = Math.ceil((e.t * 1000 - Date.now()) / 864e5), per = e.kind === "earn" ? [] : divPerPf(e.s, e.amt, e.cur, names);
       body += `<tr class="click" data-s="${esc(e.s)}"><td><b>${esc(symOf(e.s)[1])}</b>${e.held ? " 💼" : ""}</td><td>${EV_TXT[e.kind].split(" (")[0]}</td>
         <td>${d.toLocaleDateString("cs-CZ", { weekday:"short", day:"numeric", month:"numeric" })} <small style="color:var(--muted)">${days <= 0 ? "dnes" : days === 1 ? "zítra" : "za " + days + " d"}</small></td>
-        <td>${e.amt ? fmt(e.amt, 3) + " " + esc(e.cur || "") : ""}${my ? ` · <b>${czk(my)}</b>` : ""}</td></tr>`;
+        <td>${e.amt ? fmt(e.amt, 3) + " " + esc(e.cur || "") + " / akcie" : ""}${per.length ? `<br><small>${pfAmts(per)}</small>` : ""}</td></tr>`;
     }
-    if (body){ tbl.innerHTML = `<thead><tr><th>Akcie</th><th>Událost</th><th>Kdy</th><th>Dividenda · tvoje</th></tr></thead><tbody>${body}</tbody>`; b.appendChild(tbl); }
-    b.appendChild(el("p", { className:"xnote" }, "Den předem (u otevřené aplikace) přijde upozornění na výsledky, ex-dividend a výplatu u akcií, které držíš. Data z TradingView, „tvoje“ = kusy ve všech portfoliích × dividenda, přepočteno na Kč."));
-    b.querySelectorAll("[data-h]").forEach(x => x.onclick = () => { onlyHeld = x.dataset.h === "1"; store.set("calHeld", onlyHeld); re(); });
+    if (body){ tbl.innerHTML = `<thead><tr><th>Akcie</th><th>Událost</th><th>Kdy</th><th>Dividenda · podle portfolií</th></tr></thead><tbody>${body}</tbody>`; b.appendChild(tbl); }
+    b.appendChild(el("p", { className:"xnote" }, "Den předem (u otevřené aplikace) přijde upozornění na výsledky, ex-dividend a výplatu u akcií, které držíš. Data z TradingView, Částky = kusy v daném portfoliu × dividenda na akcii, přepočteno na Kč."));
+    b.querySelectorAll("[data-h]").forEach(x => x.onclick = () => { scope = x.dataset.h; store.set("calScope", scope); re(); });
     b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { document.querySelector("dialog[open]").close(); select(tr.dataset.s); });
   }, true);
 }
