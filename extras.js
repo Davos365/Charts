@@ -326,10 +326,10 @@ HOOKS.afterQuotes.push(() => {
   if (changed) store.set("pfHist", pfHist);
 });
 // Time-weighted return: new money (change of invested amount) does not count as performance
-function twr(h){
+function twr(h, fromZero){
   const out = []; if (!h || !h.length) return out;
   const val = x => x.v != null ? x.v : x.mv;
-  let cum = val(h[0]) / h[0].cost;
+  let cum = fromZero ? 1 : val(h[0]) / h[0].cost;
   out.push({ time: h[0].d, value: (cum - 1) * 100 });
   for (let i = 1; i < h.length; i++){
     const flow = h[i].cost - h[i - 1].cost, prev = val(h[i - 1]);
@@ -348,17 +348,32 @@ async function benchSeries(sym, inCZK, from){
     if (base == null) base = v; pts.push({ time: d, value: (v / base - 1) * 100 }); }
   return pts;
 }
+const PERF_RANGES = [["1M", 30], ["3M", 91], ["6M", 182], ["YTD", "ytd"], ["1R", 365], ["2R", 730], ["Vše", "all"]];
+function rangeStart(r){
+  if (r === "all") return "0000-00-00";
+  const d = new Date();
+  if (r === "ytd") return d.getFullYear() + "-01-01";
+  d.setDate(d.getDate() - r); return d.toISOString().slice(0, 10);
+}
 function openPerf(){
   const charts = [];
-  const m = modal("Výkonnost portfolií vs SPY", b => {
+  let range = store.get("perfRange", 365);
+  const m = modal("Výkonnost portfolií vs SPY", (b, re) => {
+    charts.splice(0).forEach(c => { try { c.remove(); } catch {} });
     const names = pfNames().filter(n => (pfHist[n] || []).length > 1);
-    b.innerHTML = names.length ? "" : `<p class="xnote">Zatím tu nejsou data. Importuj soubory ze Stocktrackeru (💼 Portfolio → 📥 Importovat) – načte se i list „Portfolio History“. Potom se každý den, kdy aplikaci otevřeš, přidá další den.</p>`;
+    b.innerHTML = names.length ? `<div class="xrow">Období: ${PERF_RANGES.map(([l, v]) => `<button class="xbtn" data-r="${v}" style="${String(v) === String(range) ? "border-color:var(--accent);color:var(--accent)" : ""}">${l}</button>`).join("")}</div>`
+      : `<p class="xnote">Zatím tu nejsou data. Importuj soubory ze Stocktrackeru (💼 Portfolio → 📥 Importovat) – načte se i list „Portfolio History“. Potom se každý den, kdy aplikaci otevřeš, přidá další den.</p>`;
+    b.querySelectorAll("[data-r]").forEach(x => x.onclick = () => { range = isNaN(+x.dataset.r) ? x.dataset.r : +x.dataset.r; store.set("perfRange", range); re(); });
+    const from = rangeStart(range);
     names.forEach(n => {
-      const h = pfHist[n], last = h[h.length - 1], base = pfBase(n), c = pfColor(n), tpl = (last.v != null ? last.v : last.mv) - last.cost;
-      const ret = twr(h), myRet = ret[ret.length - 1].value;
+      const hAll = pfHist[n], last = hAll[hAll.length - 1], base = pfBase(n), c = pfColor(n), tpl = (last.v != null ? last.v : last.mv) - last.cost;
+      // Start of the chosen period: last record on/before the start date (or the first record if the history is shorter)
+      let i0 = 0; for (let i = 0; i < hAll.length; i++){ if (hAll[i].d <= from) i0 = i; else break; }
+      const h = hAll.slice(i0), whole = i0 === 0 && from < hAll[0].d;
+      const ret = twr(h, !(whole && range === "all")), myRet = ret[ret.length - 1].value;
       const box = el("div", { className:"xpf" });
       box.innerHTML = `<div class="xrow" style="margin:14px 0 6px"><b style="color:${c};font-size:16px">${esc(n)}</b>
-        <span class="xnote" style="margin:0">od ${new Date(h[0].d).toLocaleDateString("cs-CZ")} · hodnota <b>${base === "CZK" ? czk(last.mv) : money(last.mv)}</b> · vloženo ${base === "CZK" ? czk(last.cost) : money(last.cost)} · celkový P/L <b class="${cls(tpl)}">${base === "CZK" ? (tpl > 0 ? "+" : "") + czk(tpl) : sign(tpl) + " USD"}</b></span>
+        <span class="xnote" style="margin:0">od ${new Date(h[0].d).toLocaleDateString("cs-CZ")}${whole && range !== "all" ? " (kratší historie)" : ""} · hodnota <b>${base === "CZK" ? czk(last.mv) : money(last.mv)}</b> · vloženo ${base === "CZK" ? czk(last.cost) : money(last.cost)} · celkový P/L <b class="${cls(tpl)}">${base === "CZK" ? (tpl > 0 ? "+" : "") + czk(tpl) : sign(tpl) + " USD"}</b></span>
         <span style="flex:1"></span><span class="xnote" style="margin:0" data-res>Výkonnost <b class="${cls(myRet)}">${sign(myRet)} %</b> · SPY …</span></div>
         <div style="position:relative;height:230px;border:1px solid var(--line);border-radius:8px;overflow:hidden" data-c></div>`;
       b.appendChild(box);
@@ -381,7 +396,7 @@ function openPerf(){
         ch.timeScale().fitContent();
       });
     });
-    if (names.length) b.appendChild(el("p", { className:"xnote" }, "Výkonnost je časově vážená (TWR): vklady a výběry se nepočítají jako zisk, takže je férově srovnatelná s indexem. Portfolia vedená v Kč se porovnávají se SPY přepočteným na Kč (včetně vlivu kurzu), Family se SPY v USD. Historie pochází ze Stocktrackeru (list Portfolio History) a aplikace každý den, kdy ji otevřeš, přidá aktuální hodnotu. SPY stojí 1 kredit Twelve Data denně (+1 za kurz USD/CZK)."));
+    if (names.length) b.appendChild(el("p", { className:"xnote" }, "Obě čáry začínají na 0 % na začátku zvoleného období. „Vše“ = od prvního dne historie portfolia (včetně zisku/ztráty prvního dne). Výkonnost je časově vážená (TWR): vklady a výběry se nepočítají jako zisk, takže je férově srovnatelná s indexem. Portfolia vedená v Kč se porovnávají se SPY přepočteným na Kč (včetně vlivu kurzu). Historie pochází ze Stocktrackeru (list Portfolio History) a aplikace každý den, kdy ji otevřeš, přidá aktuální hodnotu. SPY stojí 1 kredit Twelve Data denně (+1 za kurz USD/CZK)."));
   }, true);
   m.d.addEventListener("close", () => charts.forEach(c => { try { c.remove(); } catch {} }));
 }
