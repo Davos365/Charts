@@ -730,7 +730,7 @@ function snapshot(){
 async function push(){
   if (!ghToken) return;
   try {
-    const body = JSON.stringify({ description:"Můj graf – synchronizace", files:{ "muj-graf.json":{ content: JSON.stringify(snapshot()) } } });
+    const body = JSON.stringify({ description:"Charts – synchronizace", files:{ "muj-graf.json":{ content: JSON.stringify(snapshot()) } } });
     const r = gistId ? await gh("/gists/" + gistId, { method:"PATCH", body }) : await gh("/gists", { method:"POST", body: JSON.stringify({ ...JSON.parse(body), public:false }) });
     if (!r.ok) throw new Error(r.status);
     const j = await r.json(); if (!gistId){ gistId = j.id; origSet("gistid", gistId); }
@@ -766,7 +766,7 @@ function openSync(){
   modal("Synchronizace mezi zařízeními", (b, re) => {
     b.innerHTML = `<p class="xnote">Seznamy, kresby, indikátory, portfolio, alerty a šablony se ukládají do <b>soukromého Gistu na tvém GitHubu</b>, takže je uvidíš na počítači i na mobilu. Klíč Twelve Data ani GitHub token se nesynchronizují.</p>
       <ol class="xnote" style="padding-left:18px">
-        <li>Otevři <a href="https://github.com/settings/tokens/new?scopes=gist&description=Muj%20graf" target="_blank" rel="noopener">github.com → nový token</a> (už bude zaškrtnuté jen <b>gist</b>), nastav expiraci a klikni <b>Generate token</b>.</li>
+        <li>Otevři <a href="https://github.com/settings/tokens/new?scopes=gist&description=Charts" target="_blank" rel="noopener">github.com → nový token</a> (už bude zaškrtnuté jen <b>gist</b>), nastav expiraci a klikni <b>Generate token</b>.</li>
         <li>Token zkopíruj a vlož sem. Totéž udělej na druhém zařízení (stejný token).</li>
       </ol>
       <div class="xrow"><input id="gt" type="password" placeholder="ghp_…" value="${esc(ghToken)}" style="flex:1;min-width:0" autocomplete="off"><button class="primary" id="gs">Uložit a synchronizovat</button></div>

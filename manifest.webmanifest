@@ -1,6 +1,6 @@
 {
-  "name": "Můj graf",
-  "short_name": "Můj graf",
+  "name": "Charts",
+  "short_name": "Charts",
   "description": "Grafy akcií a watchlist",
   "start_url": "./",
   "scope": "./",
