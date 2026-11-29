@@ -251,22 +251,22 @@
     /* --- List page (full screen, like a phone watchlist) --- */
     aside { position:fixed; top:0; left:0; right:0; bottom:0; z-index:20; border:0; background:#0b0d12; padding-top:env(safe-area-inset-top); transform:translateX(-100%); transition:transform .2s ease; }
     body.m-list aside { transform:none; }
-    aside h2 { font-size:22px; color:var(--text); text-transform:none; letter-spacing:0; padding:14px 16px 8px; }
+    aside h2 { font-size:19px; color:var(--text); text-transform:none; letter-spacing:0; padding:10px 14px 6px; }
     aside h2 .dots { font-size:14px; }
-    .add { padding:0 16px 10px; }
+    .add { padding:0 14px 6px; } .add input { padding:6px 8px; font-size:15px; } .add select { padding:5px; }
     #list { padding-bottom:calc(90px + env(safe-area-inset-bottom)); }
-    #list .sec { font-size:13px; padding:18px 16px 8px; }
-    #list li.row { padding:10px 6px 10px 16px; gap:12px; border-left:0; border-bottom:1px solid #1a1e29; align-items:flex-start; }
+    #list .sec { font-size:11px; padding:10px 14px 4px; }
+    #list li.row { padding:6px 4px 6px 12px; gap:9px; border-left:0; border-bottom:1px solid #161a23; align-items:center; }
     #list li.row.on { background:transparent; }
-    #list .logo2 { width:40px; height:40px; margin-top:2px; } #list .logo2 > i { font-size:13px; }
+    #list .logo2 { width:28px; height:28px; } #list .logo2 > i { font-size:11px; }
     #list .name { display:flex; flex-direction:column; }
-    #list .sym { font-size:18px; font-weight:600; }
-    #list .desc { display:block; color:var(--muted); font-size:14px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-    #list .q { display:block; font-size:18px; line-height:1.35; }
-    #list .q .chg { min-width:0; font-size:15px; margin-left:6px; }
-    #list .abs { display:inline; font-size:15px; }
-    #list .q .ext { display:block; font-size:13px; margin-top:2px; }
-    #list li.row .dots { visibility:visible; padding:6px 4px; }
+    #list .sym { font-size:15px; font-weight:600; }
+    #list .desc { display:block; color:var(--muted); font-size:11.5px; line-height:1.25; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+    #list .q { display:block; font-size:15px; line-height:1.25; }
+    #list .q .chg { min-width:0; font-size:12.5px; margin-left:5px; }
+    #list .abs { display:inline; font-size:12.5px; }
+    #list .q .ext { display:block; font-size:11px; margin-top:0; }
+    #list li.row .dots { visibility:visible; padding:4px 3px; font-size:14px; }
 
     /* Mini price bar on the list page */
     #mMini { position:fixed; left:12px; right:12px; bottom:max(10px, calc(env(safe-area-inset-bottom) - 12px)); z-index:25; display:none !important; align-items:center; gap:10px; padding:8px 14px 8px 8px; background:#1e2330; border:1px solid #2c3242; border-radius:999px; box-shadow:0 6px 24px #000a; cursor:pointer; font-variant-numeric:tabular-nums; }
