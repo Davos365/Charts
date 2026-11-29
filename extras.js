@@ -74,12 +74,16 @@ const SYMI = {
   compare: '<path d="M2 14l4-4 3 2 4-5 5 3"/><path d="M2 9l4 2 3-3 4 3 5-4" stroke-dasharray="2 2"/>',
   layout: '<rect x="2.5" y="3.5" width="15" height="13" rx="1"/><path d="M10 3.5v13M10 10h7.5"/>',
   keys: '<rect x="2" y="5" width="16" height="10" rx="1.5"/><path d="M5 8h1M8 8h1M11 8h1M14 8h1M6 12h8"/>',
+  cal: '<rect x="3" y="4.5" width="14" height="12" rx="1.5"/><path d="M3 8.5h14M7 3v3M13 3v3M6.5 12h2M11.5 12h2"/>',
+  scr: '<path d="M3 4h14l-5.5 6.5V16l-3-1.5v-4z"/>',
+  replay: '<path d="M4 4v12M8 5l8 5-8 5z"/>',
+  alloc: '<circle cx="10" cy="10" r="7"/><path d="M10 3v7l5 5"/>',
   sync: '<path d="M4 9a6 6 0 0110.5-3.5L16 7M16 3v4h-4M16 11a6 6 0 01-10.5 3.5L4 13M4 17v-4h4"/>',
 };
 // Toolbar buttons (desktop) after the "Indikátory" button
 const anchorBtn = $("indBtn");
 function topBtn(icon, label, title, fn){
-  const b = el("button", { className:"btn", title }, svgI(SYMI[icon]) + `<span class="hide-m">${label}</span>`);
+  const b = el("button", { className:"btn", title }, svgI(SYMI[icon]) + `<span class="hide-m xlbl">${label}</span>`);
   b.onclick = fn; anchorBtn.parentNode.insertBefore(b, $("shotBtn").previousElementSibling); return b;
 }
 // Phone: chips in the "⋯" sheet
@@ -273,18 +277,20 @@ function openPortfolio(){
         <div><small>Hodnota</small><b>${czk(tot.v)}</b><small>${u ? money(tot.v / u) : ""}</small></div>
         <div><small>Nerealizovaný zisk / ztráta</small><b class="${cls(pl)}">${pl > 0 ? "+" : ""}${czk(pl)}</b><small class="${cls(pl)}">${tot.c ? sign(pl / tot.c * 100) + " %" : ""}${u ? " · " + sign(pl / u) + " USD" : ""}</small></div>
         <div><small>Dnes</small><b class="${cls(tot.d)}">${tot.d > 0 ? "+" : ""}${czk(tot.d)}</b><small class="${cls(tot.d)}">${tot.v ? sign(tot.d / (tot.v - tot.d) * 100) + " %" : ""}</small></div>
+        <div><small>Dividendy / rok (odhad)</small><b>${czk(rows.reduce((a, r) => a + (divYear(r) || 0), 0))}</b><small>${tot.v ? fmt(rows.reduce((a, r) => a + (divYear(r) || 0), 0) / tot.v * 100) + " % z hodnoty" : ""} · <a href="#" id="pfAlloc">📊 Složení</a></small></div>
         <div><small>Kurz USD/CZK</small><b>${u ? fmt(u, 3) : "–"}</b><small>${rows.length} pozic</small></div>
       </div>
-      <div style="overflow:auto"><table class="xt"><thead><tr><th>Akcie</th><th>Kusů</th><th>Prům. cena</th><th>Cena</th><th>Hodnota</th><th>P/L</th><th>P/L %</th><th>Dnes</th><th>Váha</th></tr></thead><tbody>
+      <div style="overflow:auto"><table class="xt"><thead><tr><th>Akcie</th><th>Kusů</th><th>Prům. cena</th><th>Cena</th><th>Hodnota</th><th>P/L</th><th>P/L %</th><th>Dnes</th><th>Váha</th><th title="Odhad ročních dividend (poslední roční dividenda × kusy)">Div./rok</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="click" data-s="${esc(r.sym)}"><td><b>${esc(symOf(r.sym)[1])}</b></td>
         <td>${fmt(r.qty, r.qty % 1 ? 4 : 0)}</td><td>${fmt(r.avg)} ${esc(r.cur)}</td><td>${fmt(r.q.close)}</td><td>${czk(r.valueCZK)}</td>
         <td class="${cls(r.plCZK)}">${r.plCZK > 0 ? "+" : ""}${czk(r.plCZK)}</td><td class="${cls(r.plCZK)}">${sign(r.plPct)} %</td><td class="${cls(r.dayCZK)}">${r.dayCZK != null ? (r.dayCZK > 0 ? "+" : "") + czk(r.dayCZK) : "–"}</td>
-        <td>${tot.v && r.valueCZK ? fmt(r.valueCZK / tot.v * 100, 1) + " %" : "–"}</td></tr>`).join("")}
+        <td>${tot.v && r.valueCZK ? fmt(r.valueCZK / tot.v * 100, 1) + " %" : "–"}</td><td>${divYear(r) ? czk(divYear(r)) : "–"}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="xnote">${names.length ? "V tomto portfoliu zatím nic není." : "Zatím žádné portfolio."} Importuj své soubory ze Stocktrackeru (list „Portfolio“), nebo u akcie v seznamu klikni na <b>⋯ → Zadat pozici</b>.</p>`) +
       (pending > 0 ? `<p class="xnote">Načítám ceny pro ${pending} pozic…</p>` : "") +
       `<p class="xnote">P/L se počítá v Kč: aktuální hodnota (kurz dnes) minus nákupní cena. U portfolií vedených v Kč (Stocktracker se základní měnou CZK) tak zahrnuje i vliv kurzu, stejně jako ve Stocktrackeru. Import čte soubor jen v tomto zařízení, nic se nikam neposílá.</p>`;
     b.querySelectorAll("[data-pf]").forEach(x => x.onclick = () => { pfView = x.dataset.pf; store.set("pfView", pfView); re(); });
     b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => editHolding(tr.dataset.s, pfView !== "Vše" ? pfView : null));
+    const al = b.querySelector("#pfAlloc"); if (al) al.onclick = ev => { ev.preventDefault(); openAlloc(pfView); };
     b.querySelector("#pfNew").onclick = () => { const n = prompt("Název nového portfolia:"); if (n && n.trim()){ portfolios[n.trim()] = portfolios[n.trim()] || {}; pfView = n.trim(); savePf(); re(); } };
     const del = b.querySelector("#pfDel"); if (del) del.onclick = () => { if (confirm(`Smazat portfolio „${pfView}“?`)){ delete portfolios[pfView]; pfView = "Vše"; savePf(); re(); } };
     b.querySelector("#pfImp").onchange = async e => {
@@ -997,6 +1003,288 @@ svgEl.addEventListener("dblclick", e => { const id = e.target.dataset && e.targe
   $("infoDrag").ondblclick = () => { curH = 230; root.style.setProperty("--infoH", "230px"); store.set("infoH", 230); };
   $("asideDrag").ondblclick = () => { curW = 340; root.style.setProperty("--asideW", "340px"); store.set("asideW", 340); };
 })();
+
+// =====================================================================
+// 12) FUNDAMENTALS & DIVIDENDS – from TradingView's scanner (free, no API credits)
+// =====================================================================
+const FCOLS = ["price_earnings_ttm","market_cap_basic","earnings_per_share_diluted_ttm","total_revenue_ttm","total_revenue_yoy_growth_ttm",
+  "gross_margin_ttm","operating_margin_ttm","net_margin_ttm","return_on_equity_fq","debt_to_equity_fq","beta_1_year",
+  "price_52_week_high","price_52_week_low","price_target_average","Recommend.All","country","sector","currency","close","change",
+  "dividends_yield_current","dividend_payout_ratio_ttm","dps_common_stock_prim_issue_fy","ex_dividend_date_upcoming","ex_dividend_date_recent",
+  "dividend_payment_date_upcoming","dividend_amount_upcoming","dividend_amount_recent",
+  "RSI","SMA50","SMA200","Volatility.D","Perf.W","Perf.1M","Perf.YTD","earnings_release_next_date"];
+let fund = store.get("fundCache", {}), fundAt = store.get("fundAt", 0), fundBusy = false;
+async function loadFund(force){
+  const syms = [...new Set([...allItems(), ...heldSyms()])].filter(s => s.includes(":"));
+  const missing = syms.filter(s => !fund[s]);
+  if (fundBusy || (!force && !missing.length && Date.now() - fundAt < 15 * 60e3)) return;
+  fundBusy = true;
+  try {
+    const r = await fetch("https://scanner.tradingview.com/global/scan", { method:"POST", body: JSON.stringify({ symbols:{ tickers: syms }, columns: FCOLS }) });
+    const j = await r.json();
+    (j.data || []).forEach(x => { const o = {}; FCOLS.forEach((c, i) => o[c] = x.d[i]); fund[x.s] = o; });
+    fundAt = Date.now(); store.set("fundCache", fund); store.set("fundAt", fundAt);
+    renderInfo(); checkEventAlerts();
+  } catch {} finally { fundBusy = false; }
+}
+HOOKS.afterQuotes.push(() => loadFund());
+const bigNum = v => v == null ? "–" : Math.abs(v) >= 1e12 ? fmt(v / 1e12) + " bil." : Math.abs(v) >= 1e9 ? fmt(v / 1e9) + " mld." : Math.abs(v) >= 1e6 ? fmt(v / 1e6) + " mil." : fmt(v);
+const pct = (v, d = 1) => v == null ? "–" : fmt(v, d) + " %";
+const recTxt = v => v == null ? "–" : v > 0.5 ? "Silný nákup" : v > 0.1 ? "Nákup" : v >= -0.1 ? "Neutrální" : v >= -0.5 ? "Prodej" : "Silný prodej";
+const recCls = v => v == null ? "" : v > 0.1 ? "up" : v < -0.1 ? "dn" : "";
+const dshort = ts => ts ? new Date(ts * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric", year:"numeric" }) : "–";
+const divYear = r => { const f = fund[r.sym]; const fx = toCZK(r.cur); return f && f.dps_common_stock_prim_issue_fy && fx ? r.qty * f.dps_common_stock_prim_issue_fy * fx : 0; };
+css.textContent += `
+  @media (max-width:1600px){ .xlbl { display:none; } }
+  .fgrid { display:grid; grid-template-columns:1fr auto; gap:3px 10px; font-size:12px; font-variant-numeric:tabular-nums; }
+  .fgrid span:nth-child(odd) { color:var(--muted); }
+  .fgrid span:nth-child(even) { text-align:right; }
+  details.fbox { margin-top:8px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 9px; }
+  details.fbox summary { cursor:pointer; font-size:12px; font-weight:600; color:var(--text); list-style:none; }
+  details.fbox summary::after { content:"▾"; float:right; color:var(--muted); }
+  details.fbox[open] summary { margin-bottom:6px; }
+  .rng { position:relative; height:4px; background:#2c3242; border-radius:2px; margin:6px 0 2px; }
+  .rng i { position:absolute; top:-3px; width:2px; height:10px; background:var(--text); }
+  .donut { display:flex; gap:14px; align-items:center; flex-wrap:wrap; }
+  .donut ul { list-style:none; padding:0; margin:0; font-size:12px; flex:1; min-width:150px; }
+  .donut li { display:flex; gap:6px; align-items:center; padding:2px 0; }
+  .donut li i { width:10px; height:10px; border-radius:2px; flex-shrink:0; }
+  .donut li b { margin-left:auto; font-weight:500; font-variant-numeric:tabular-nums; }
+  .agrid { display:grid; grid-template-columns:repeat(auto-fit, minmax(260px, 1fr)); gap:14px; }
+  .chips { display:flex; flex-wrap:wrap; gap:6px; margin:6px 0 10px; }
+  .chips button { background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:999px; padding:5px 11px; cursor:pointer; font:inherit; font-size:12px; }
+  .chips button.on { border-color:var(--accent); color:var(--accent); background:#3d7bfd1a; }
+  #rpBar { position:absolute; left:50%; bottom:46px; transform:translateX(-50%); z-index:7; display:none; gap:6px; align-items:center; background:var(--panel); border:1px solid var(--line); border-radius:8px; padding:5px 8px; box-shadow:0 6px 20px #000a; }
+  #rpBar.show { display:flex; }
+  #rpBar button { background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:5px; padding:4px 9px; cursor:pointer; font:inherit; font-size:13px; }
+  #rpBar select { padding:3px 5px; font-size:12px; }
+  #rpBar .d { color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; min-width:80px; text-align:center; }
+`;
+const openState = store.get("fboxOpen", { f: true, d: true });
+HOOKS.infoExtra.push(q => {
+  const f = fund[current]; if (!f) return "";
+  const price = f.close != null ? f.close : q && q.close;
+  const lo = f.price_52_week_low, hi = f.price_52_week_high, pos = lo != null && hi > lo && price != null ? Math.max(0, Math.min(100, (price - lo) / (hi - lo) * 100)) : null;
+  const up = f.price_target_average && price ? (f.price_target_average / price - 1) * 100 : null;
+  let s = `<details class="fbox" data-fb="f" ${openState.f ? "open" : ""}><summary>Fundamenty</summary><div class="fgrid">
+    <span>Tržní kapitalizace</span><span>${bigNum(f.market_cap_basic)} ${esc(f.currency || "")}</span>
+    <span>P/E (TTM)</span><span>${f.price_earnings_ttm != null ? fmt(f.price_earnings_ttm, 1) : "–"}</span>
+    <span>EPS (TTM)</span><span>${f.earnings_per_share_diluted_ttm != null ? fmt(f.earnings_per_share_diluted_ttm) : "–"}</span>
+    <span>Tržby (TTM)</span><span>${bigNum(f.total_revenue_ttm)} <small class="${cls(f.total_revenue_yoy_growth_ttm)}">${f.total_revenue_yoy_growth_ttm != null ? sign(f.total_revenue_yoy_growth_ttm) + " %" : ""}</small></span>
+    <span>Marže hrubá / provozní / čistá</span><span>${pct(f.gross_margin_ttm, 0)} / ${pct(f.operating_margin_ttm, 0)} / ${pct(f.net_margin_ttm, 0)}</span>
+    <span>ROE</span><span>${pct(f.return_on_equity_fq)}</span>
+    <span>Dluh / vlastní kapitál</span><span>${f.debt_to_equity_fq != null ? fmt(f.debt_to_equity_fq) : "–"}</span>
+    <span>Beta (1 rok)</span><span>${f.beta_1_year != null ? fmt(f.beta_1_year) : "–"}</span>
+    <span>Analytici</span><span class="${recCls(f["Recommend.All"])}">${recTxt(f["Recommend.All"])}</span>
+    <span>Cílová cena (průměr)</span><span>${f.price_target_average ? fmt(f.price_target_average) + ` <small class="${cls(up)}">(${sign(up)} %)</small>` : "–"}</span>
+  </div>${pos != null ? `<div style="font-size:12px;color:var(--muted);margin-top:6px">52 týdnů: ${fmt(lo)} – ${fmt(hi)}</div><div class="rng"><i style="left:${pos}%"></i></div>` : ""}</details>`;
+  if (f.dividends_yield_current || f.dividend_amount_upcoming || f.dps_common_stock_prim_issue_fy){
+    const per = pfNames().map(n => ({ n, ps: posOf(current, [n]) })).filter(x => x.ps);
+    const amt = f.dividend_amount_upcoming || f.dividend_amount_recent, fx = toCZK(f.currency || (q && q.currency) || "USD");
+    s += `<details class="fbox" data-fb="d" ${openState.d ? "open" : ""}><summary>Dividendy</summary><div class="fgrid">
+      <span>Dividendový výnos</span><span>${pct(f.dividends_yield_current, 2)}</span>
+      <span>Payout ratio (TTM)</span><span>${pct(f.dividend_payout_ratio_ttm)}</span>
+      <span>Dividenda za rok (FY)</span><span>${f.dps_common_stock_prim_issue_fy != null ? fmt(f.dps_common_stock_prim_issue_fy, 3) : "–"}</span>
+      <span>Příští dividenda</span><span>${f.dividend_amount_upcoming != null ? fmt(f.dividend_amount_upcoming, 3) : "–"}</span>
+      <span>Příští ex-dividend datum</span><span>${dshort(f.ex_dividend_date_upcoming)}</span>
+      <span>Příští výplata</span><span>${dshort(f.dividend_payment_date_upcoming)}</span>
+      ${per.map(({ n, ps }) => `<span style="color:${pfColor(n)}">${esc(n)} dostane</span><span>${amt && fx ? czk(ps.qty * amt * fx) : "–"}${f.dps_common_stock_prim_issue_fy && fx ? ` · ${czk(ps.qty * f.dps_common_stock_prim_issue_fy * fx)}/rok` : ""}</span>`).join("")}
+    </div></details>`;
+  }
+  return s;
+});
+document.addEventListener("toggle", e => { const d = e.target; if (d.matches && d.matches("details.fbox")){ openState[d.dataset.fb] = d.open; store.set("fboxOpen", openState); } }, true);
+
+// =====================================================================
+// 13) EVENTS CALENDAR – earnings, ex-dividend and payment dates; reminder a day before
+// =====================================================================
+function collectEvents(onlyHeld){
+  const syms = onlyHeld ? heldSyms() : [...new Set([...allItems(), ...heldSyms()])];
+  const ev = [], now = Date.now() / 1000 - 86400;
+  for (const s of syms){
+    const f = fund[s] || {}, q = quotes[s] || {}, held = heldQty(s) > 0;
+    const er = q.earnings_release_next_date || f.earnings_release_next_date;
+    if (er && er > now) ev.push({ t: er, s, kind:"earn", held });
+    if (f.ex_dividend_date_upcoming > now) ev.push({ t: f.ex_dividend_date_upcoming, s, kind:"ex", held, amt: f.dividend_amount_upcoming, cur: f.currency });
+    if (f.dividend_payment_date_upcoming > now) ev.push({ t: f.dividend_payment_date_upcoming, s, kind:"pay", held, amt: f.dividend_amount_upcoming, cur: f.currency });
+  }
+  return ev.sort((a, b) => a.t - b.t);
+}
+const EV_TXT = { earn:"📅 Výsledky", ex:"✂️ Ex-dividend (poslední den nákupu je den předtím)", pay:"💰 Výplata dividendy" };
+function checkEventAlerts(){
+  const told = store.get("evTold", {}), soon = Date.now() / 1000 + 36 * 3600; let ch = false;
+  for (const e of collectEvents(true)){
+    const k = e.s + e.kind + e.t; if (told[k] || e.t > soon) continue;
+    told[k] = 1; ch = true;
+    const fx = toCZK(e.cur || "USD"), my = e.amt && fx ? heldQty(e.s) * e.amt * fx : null;
+    notify(`${symOf(e.s)[1]}: ${EV_TXT[e.kind].split(" (")[0].replace(/^\S+ /, "")} ${dshort(e.t)}`, my ? `Odhad pro tvoje pozice: ${czk(my)}` : "Zítra / dnes");
+  }
+  if (ch) store.set("evTold", told);
+}
+function openCalendar(){
+  let onlyHeld = store.get("calHeld", true);
+  modal("Kalendář událostí", (b, re) => {
+    const ev = collectEvents(onlyHeld);
+    b.innerHTML = `<div class="chips"><button data-h="1" class="${onlyHeld ? "on" : ""}">Jen moje portfolia</button><button data-h="0" class="${!onlyHeld ? "on" : ""}">Celý seznam</button></div>`;
+    if (!ev.length) b.innerHTML += `<p class="xnote">Žádné nadcházející události${Object.keys(fund).length ? "" : " (data se načítají…)"}.</p>`;
+    let lastWeek = "";
+    const tbl = el("table", { className:"xt" }); let body = "";
+    for (const e of ev){
+      const d = new Date(e.t * 1000), wk = (() => { const m = new Date(d); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m.toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" }); })();
+      if (wk !== lastWeek){ body += `<tr><td colspan="4" style="color:var(--muted);font-size:11px;text-transform:uppercase;padding-top:12px">Týden od ${wk}</td></tr>`; lastWeek = wk; }
+      const days = Math.ceil((e.t * 1000 - Date.now()) / 864e5), fx = toCZK(e.cur || "USD"), my = e.kind !== "earn" && e.amt && fx && heldQty(e.s) ? heldQty(e.s) * e.amt * fx : null;
+      body += `<tr class="click" data-s="${esc(e.s)}"><td><b>${esc(symOf(e.s)[1])}</b>${e.held ? " 💼" : ""}</td><td>${EV_TXT[e.kind].split(" (")[0]}</td>
+        <td>${d.toLocaleDateString("cs-CZ", { weekday:"short", day:"numeric", month:"numeric" })} <small style="color:var(--muted)">${days <= 0 ? "dnes" : days === 1 ? "zítra" : "za " + days + " d"}</small></td>
+        <td>${e.amt ? fmt(e.amt, 3) + " " + esc(e.cur || "") : ""}${my ? ` · <b>${czk(my)}</b>` : ""}</td></tr>`;
+    }
+    if (body){ tbl.innerHTML = `<thead><tr><th>Akcie</th><th>Událost</th><th>Kdy</th><th>Dividenda · tvoje</th></tr></thead><tbody>${body}</tbody>`; b.appendChild(tbl); }
+    b.appendChild(el("p", { className:"xnote" }, "Den předem (u otevřené aplikace) přijde upozornění na výsledky, ex-dividend a výplatu u akcií, které držíš. Data z TradingView, „tvoje“ = kusy ve všech portfoliích × dividenda, přepočteno na Kč."));
+    b.querySelectorAll("[data-h]").forEach(x => x.onclick = () => { onlyHeld = x.dataset.h === "1"; store.set("calHeld", onlyHeld); re(); });
+    b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { document.querySelector("dialog[open]").close(); select(tr.dataset.s); });
+  }, true);
+}
+topBtn("cal", "Kalendář", "Kalendář výsledků a dividend", openCalendar);
+HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.cal) + "<small>Kalendář</small>", false, () => { closeSheet(); openCalendar(); }));
+
+// =====================================================================
+// 14) SCREENER – quick filters over your lists (TradingView data, no credits)
+// =====================================================================
+const SCREENS = [
+  ["rsiLo", "RSI < 30 (přeprodané)", f => f.RSI != null && f.RSI < 30],
+  ["rsiHi", "RSI > 70 (překoupené)", f => f.RSI != null && f.RSI > 70],
+  ["near200", "U SMA 200 (±3 %)", f => f.SMA200 && Math.abs(f.close / f.SMA200 - 1) <= 0.03],
+  ["below200", "Pod SMA 200", f => f.SMA200 && f.close < f.SMA200],
+  ["above200", "Nad SMA 200", f => f.SMA200 && f.close > f.SMA200],
+  ["near52lo", "Blízko 52T minima (do 10 %)", f => f.price_52_week_low && f.close <= f.price_52_week_low * 1.10],
+  ["near52hi", "Blízko 52T maxima (do 5 %)", f => f.price_52_week_high && f.close >= f.price_52_week_high * 0.95],
+  ["vol", "Vysoká volatilita (denní > 4 %)", f => f["Volatility.D"] > 4],
+  ["move", "Dnes ±3 % a víc", f => Math.abs(f.change || 0) >= 3],
+  ["earn14", "Výsledky do 14 dní", (f, s) => { const t = (quotes[s] || {}).earnings_release_next_date || f.earnings_release_next_date; return t && t * 1000 - Date.now() < 14 * 864e5 && t * 1000 > Date.now() - 864e5; }],
+  ["target", "Cílová cena o 20 %+ výš", f => f.price_target_average && f.price_target_average >= f.close * 1.2],
+  ["div", "Dividenda nad 2 %", f => f.dividends_yield_current > 2],
+];
+function openScreener(){
+  let on = new Set(store.get("scrOn", ["rsiLo"])), scope = store.get("scrScope", "all");
+  modal("Screener", (b, re) => {
+    const syms = scope === "held" ? heldSyms() : scope === "all" ? allItems() : (sections.find(x => x.id === scope) || { items: [] }).items;
+    const act = SCREENS.filter(x => on.has(x[0]));
+    const rows = syms.filter(s => fund[s] && act.every(x => x[2](fund[s], s)));
+    b.innerHTML = `<div class="xrow"><span>Hledat v:</span><select id="scs">${[["all","celém seznamu"],["held","mých portfoliích"],...sections.map(x => [x.id, "sekci " + x.name])].map(([v, l]) => `<option value="${esc(v)}" ${v === scope ? "selected" : ""}>${esc(l)}</option>`).join("")}</select></div>
+      <div class="chips">${SCREENS.map(x => `<button data-k="${x[0]}" class="${on.has(x[0]) ? "on" : ""}">${esc(x[1])}</button>`).join("")}</div>
+      <p class="xnote" style="margin:0 0 6px">${act.length ? `Splňuje všechny zvolené podmínky: <b>${rows.length}</b> z ${syms.length}` : "Vyber jednu nebo víc podmínek."}</p>
+      <div style="overflow:auto"><table class="xt"><thead><tr><th>Akcie</th><th>Cena</th><th>Dnes</th><th>RSI</th><th>vs SMA200</th><th>52T pozice</th><th>Cíl analytiků</th><th>Výsledky</th></tr></thead><tbody>
+      ${(act.length ? rows : []).map(s => { const f = fund[s], p52 = f.price_52_week_high > f.price_52_week_low ? (f.close - f.price_52_week_low) / (f.price_52_week_high - f.price_52_week_low) * 100 : null, er = (quotes[s] || {}).earnings_release_next_date || f.earnings_release_next_date;
+        return `<tr class="click" data-s="${esc(s)}"><td><b>${esc(symOf(s)[1])}</b>${heldQty(s) > 0 ? " 💼" : ""}</td><td>${fmt(f.close)}</td><td class="${cls(f.change)}">${sign(f.change)} %</td>
+          <td class="${f.RSI < 30 ? "up" : f.RSI > 70 ? "dn" : ""}">${f.RSI != null ? fmt(f.RSI, 0) : "–"}</td><td class="${cls(f.close - f.SMA200)}">${f.SMA200 ? sign((f.close / f.SMA200 - 1) * 100) + " %" : "–"}</td>
+          <td>${p52 != null ? fmt(p52, 0) + " %" : "–"}</td><td class="${cls(f.price_target_average - f.close)}">${f.price_target_average ? sign((f.price_target_average / f.close - 1) * 100) + " %" : "–"}</td>
+          <td>${er ? dshort(er) : "–"}</td></tr>`; }).join("")}
+      </tbody></table></div>
+      <p class="xnote">Data z TradingView (denní, zpožděná ~15 min), obnovují se každých 15 minut. 52T pozice: 0 % = na ročním minimu, 100 % = na maximu.</p>`;
+    b.querySelector("#scs").onchange = e => { scope = e.target.value; store.set("scrScope", scope); re(); };
+    b.querySelectorAll("[data-k]").forEach(x => x.onclick = () => { on.has(x.dataset.k) ? on.delete(x.dataset.k) : on.add(x.dataset.k); store.set("scrOn", [...on]); re(); });
+    b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { document.querySelector("dialog[open]").close(); select(tr.dataset.s); });
+  }, true);
+  loadFund();
+}
+topBtn("scr", "Screener", "Screener tvých seznamů", openScreener);
+HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.scr) + "<small>Screener</small>", false, () => { closeSheet(); openScreener(); }));
+
+// =====================================================================
+// 15) ALLOCATION – sector, country, currency, top positions + weighted beta / P/E
+// =====================================================================
+const DCOL = ["#3d7bfd","#26a69a","#e0b84a","#f06292","#9c7bff","#ff8a65","#4dd0e1","#aed581","#ba68c8","#90a4ae","#ffd54f","#7986cb"];
+function donut(parts){
+  const tot = parts.reduce((a, p) => a + p.v, 0) || 1; let a0 = -Math.PI / 2, s = "";
+  parts.forEach((p, i) => { const a1 = a0 + p.v / tot * Math.PI * 2, big = a1 - a0 > Math.PI ? 1 : 0, r = 46, R = 70, c = DCOL[i % DCOL.length];
+    const P = (rad, a) => `${80 + rad * Math.cos(a)},${80 + rad * Math.sin(a)}`;
+    s += parts.length === 1 ? `<circle cx="80" cy="80" r="58" fill="none" stroke="${c}" stroke-width="24"/>` : `<path d="M${P(R, a0)} A${R},${R} 0 ${big} 1 ${P(R, a1)} L${P(r, a1)} A${r},${r} 0 ${big} 0 ${P(r, a0)} Z" fill="${c}"/>`; a0 = a1; });
+  return `<div class="donut"><svg width="160" height="160" viewBox="0 0 160 160">${s}</svg><ul>${parts.map((p, i) => `<li><i style="background:${DCOL[i % DCOL.length]}"></i>${esc(p.k)}<b>${fmt(p.v / tot * 100, 1)} %</b></li>`).join("")}</ul></div>`;
+}
+const SECT = { "Electronic Technology":"Elektronika a čipy", "Technology Services":"Software a IT služby", "Retail Trade":"Maloobchod", "Finance":"Finance", "Health Technology":"Farmacie a zdrav. technika", "Health Services":"Zdravotní služby", "Consumer Non-Durables":"Spotřební zboží", "Consumer Durables":"Zboží dlouhodobé spotřeby", "Consumer Services":"Spotřebitelské služby", "Producer Manufacturing":"Průmyslová výroba", "Energy Minerals":"Energie (ropa, plyn)", "Non-Energy Minerals":"Těžba kovů a surovin", "Utilities":"Utility", "Communications":"Telekomunikace", "Transportation":"Doprava", "Process Industries":"Zpracovatelský průmysl", "Industrial Services":"Průmyslové služby", "Commercial Services":"Komerční služby", "Distribution Services":"Distribuce", "Miscellaneous":"Ostatní (ETF, fondy)", "Government":"Státní" };
+function openAlloc(view){
+  modal("Složení portfolia", (b, re) => {
+    const names = pfNames(); if (view !== "Vše" && !portfolios[view]) view = "Vše";
+    const sel = view === "Vše" ? names : [view];
+    const rows = [...new Set(sel.flatMap(n => Object.keys(portfolios[n])))].map(s => posOf(s, sel)).filter(p => p && p.valueCZK);
+    const tot = rows.reduce((a, r) => a + r.valueCZK, 0);
+    const group = key => { const m = {}; rows.forEach(r => { const k = key(r) || "Neznámé"; m[k] = (m[k] || 0) + r.valueCZK; }); let arr = Object.entries(m).map(([k, v]) => ({ k, v })).sort((a, c) => c.v - a.v); if (arr.length > 9){ const rest = arr.slice(8).reduce((a, x) => a + x.v, 0); arr = arr.slice(0, 8).concat([{ k:"Ostatní", v:rest }]); } return arr; };
+    const w = (field) => { let s = 0, ww = 0; rows.forEach(r => { const v = (fund[r.sym] || {})[field]; if (v != null && isFinite(v)){ s += v * r.valueCZK; ww += r.valueCZK; } }); return ww ? s / ww : null; };
+    const cz = { "United States":"USA", "Taiwan":"Tchaj-wan", "Canada":"Kanada", "Netherlands":"Nizozemsko", "United Kingdom":"Velká Británie", "Brazil":"Brazílie", "China":"Čína", "Uruguay":"Uruguay", "Argentina":"Argentina", "Singapore":"Singapur", "Ireland":"Irsko", "Germany":"Německo", "Hong Kong":"Hongkong", "Luxembourg":"Lucembursko", "Sweden":"Švédsko", "Cayman Islands":"Kajmanské ostrovy" };
+    b.innerHTML = `<div class="xrow">${["Vše", ...names].map(n => `<button class="xbtn" data-v="${esc(n)}" style="${n === view ? "border-color:var(--accent);color:var(--accent)" : ""}">${esc(n)}</button>`).join("")}</div>` +
+      (rows.length ? `<div class="xsum"><div><small>Hodnota</small><b>${czk(tot)}</b></div><div><small>Vážená beta (1 rok)</small><b>${w("beta_1_year") != null ? fmt(w("beta_1_year")) : "–"}</b><small>1 = jako trh, víc = kolísavější</small></div>
+        <div><small>Vážené P/E</small><b>${w("price_earnings_ttm") != null ? fmt(w("price_earnings_ttm"), 1) : "–"}</b></div><div><small>Dividendový výnos</small><b>${w("dividends_yield_current") != null ? pct(w("dividends_yield_current"), 2) : "–"}</b></div></div>
+        <div class="agrid"><div><h4>Sektory</h4>${donut(group(r => { const x = (fund[r.sym] || {}).sector; return SECT[x] || x; }))}</div><div><h4>Země</h4>${donut(group(r => { const c = (fund[r.sym] || {}).country; return cz[c] || c; }))}</div>
+        <div><h4>Měna</h4>${donut(group(r => r.cur))}</div><div><h4>Největší pozice</h4>${donut(group(r => symOf(r.sym)[1]))}</div></div>
+        <p class="xnote">Podle aktuální hodnoty pozic v Kč. Sektory a země podle TradingView (u ADR jako TSM nebo ASML země sídla firmy).</p>` : `<p class="xnote">${Object.keys(fund).length ? "V tomto portfoliu nejsou pozice s cenou." : "Načítám data…"}</p>`);
+    b.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { view = x.dataset.v; re(); });
+  }, true);
+  loadFund();
+}
+HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.alloc) + "<small>Složení</small>", false, () => { closeSheet(); openAlloc(pfView); }));
+
+// =====================================================================
+// 16) SORTING SECTIONS – manual, today's change, name, or position size in a portfolio
+// =====================================================================
+HOOKS.sortItems = sec => {
+  let mode = sec.sort;
+  if (!mode && /portfolio/i.test(sec.name) && portfolios["Family"]) mode = "pf:Family"; // default asked for: Portfolio by Family position size
+  if (!mode || mode === "manual") return null;
+  const items = sec.items.slice(), val = s => { if (mode === "pf:*") { const p = posOf(s); return p ? p.valueCZK || 0 : -1; } const p = posOf(s, [mode.slice(3)]); return p ? p.valueCZK || 0 : -1; };
+  if (mode === "chg") items.sort((a, c) => ((quotes[c] || {}).change ?? -999) - ((quotes[a] || {}).change ?? -999));
+  else if (mode === "name") items.sort((a, c) => symOf(a)[1].localeCompare(symOf(c)[1]));
+  else if (mode.startsWith("pf:")) items.sort((a, c) => val(c) - val(a));
+  return items;
+};
+HOOKS.sectionMenu.push((p, sec) => {
+  const cur = sec.sort || (/portfolio/i.test(sec.name) && portfolios["Family"] ? "pf:Family" : "manual");
+  popLbl(p, "Řadit");
+  [["manual","Ručně"],["chg","Podle dnešní změny"],["name","Abecedně"],["pf:*","Podle velikosti pozice (všechna portfolia)"], ...pfNames().map(n => ["pf:" + n, "Podle velikosti pozice – " + n])]
+    .forEach(([v, l]) => popBtn(p, (cur === v ? "✓ " : "") + l, () => { sec.sort = v; save(); renderList(); }));
+  popLbl(p, "");
+});
+renderList();
+
+// =====================================================================
+// 17) BAR REPLAY – replay the chart candle by candle from a chosen point
+// =====================================================================
+const rp = { on:false, picking:false, full:null, idx:0, timer:null, speed:1 };
+HOOKS.blockReload = () => rp.on;
+const rpBar = el("div", { id:"rpBar" });
+rpBar.innerHTML = `<button id="rpBack" title="O svíčku zpět">⏮</button><button id="rpPlay" title="Přehrát / pauza">▶</button><button id="rpStep" title="O svíčku dál">⏭</button>
+  <select id="rpSpeed" title="Rychlost">${[1,2,5,10].map(s => `<option value="${s}">${s}×</option>`).join("")}</select><span class="d" id="rpDate"></span>
+  <button id="rpPick" title="Vybrat nový začátek">✂ Začátek</button><button id="rpExit" title="Ukončit replay">✕</button>`;
+$("chartWrap").appendChild(rpBar);
+function rpShow(){
+  bars = rp.full.slice(0, rp.idx + 1); drawChart();
+  const b = bars[bars.length - 1]; $("rpDate").textContent = b ? (typeof b.time === "string" ? new Date(b.time).toLocaleDateString("cs-CZ") : new Date(b.t * 1000).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit" })) : "";
+}
+function rpPause(){ clearInterval(rp.timer); rp.timer = null; $("rpPlay").textContent = "▶"; }
+function rpStep(d){ const n = Math.max(20, Math.min(rp.full.length - 1, rp.idx + d)); if (n === rp.idx){ rpPause(); return; } rp.idx = n; rpShow(); if (rp.idx >= rp.full.length - 1) rpPause(); }
+function rpStart(){
+  if (!chart || !bars.length){ toast("Replay potřebuje vlastní graf (s klíčem Twelve Data).", 4000); return; }
+  rp.full = rp.full || bars.slice(); rp.picking = true;
+  $("hintBar").textContent = "Replay: klikni do grafu, odkud se má začít · Esc = zrušit"; $("hintBar").classList.add("show");
+}
+function rpExit(){ rpPause(); rp.on = false; rp.picking = false; if (rp.full){ bars = rp.full; rp.full = null; drawChart(); } rpBar.classList.remove("show"); $("hintBar").classList.remove("show"); }
+$("chartWrap").addEventListener("pointerdown", e => {
+  if (!rp.picking || !chart) return;
+  e.stopPropagation(); e.preventDefault();
+  const r = $("chart").getBoundingClientRect(), i = Math.round(chart.timeScale().coordinateToLogical(e.clientX - r.left));
+  rp.picking = false; $("hintBar").classList.remove("show");
+  rp.idx = Math.max(20, Math.min(rp.full.length - 2, i)); rp.on = true; rpBar.classList.add("show"); rpShow();
+}, true);
+$("rpPlay").onclick = () => { if (rp.timer) return rpPause(); $("rpPlay").textContent = "⏸"; rp.timer = setInterval(() => rpStep(1), 900 / rp.speed); };
+$("rpStep").onclick = () => { rpPause(); rpStep(1); };
+$("rpBack").onclick = () => { rpPause(); rpStep(-1); };
+$("rpSpeed").onchange = e => { rp.speed = +e.target.value; if (rp.timer){ rpPause(); $("rpPlay").click(); } };
+$("rpPick").onclick = () => { rpPause(); rp.on = false; bars = rp.full; drawChart(); rpBar.classList.remove("show"); rpStart(); };
+$("rpExit").onclick = rpExit;
+addEventListener("keydown", e => { if (e.key === "Escape" && (rp.on || rp.picking)) rpExit(); if (rp.on && !e.target.matches("input, select, textarea")){ if (e.key === "ArrowRight"){ e.preventDefault(); rpPause(); rpStep(1); } if (e.key === "ArrowLeft"){ e.preventDefault(); rpPause(); rpStep(-1); } } });
+// leaving the symbol/timeframe ends the replay
+const origSelect = select; select = function(...a){ if (rp.on || rp.picking) rpExit(); return origSelect.apply(this, a); };
+topBtn("replay", "Replay", "Přehrát graf svíčku po svíčce", () => rp.on ? rpExit() : rpStart());
+HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.replay) + "<small>Replay</small>", false, () => { closeSheet(); rp.on ? rpExit() : rpStart(); }));
+loadFund();
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();
