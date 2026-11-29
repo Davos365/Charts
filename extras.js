@@ -362,7 +362,19 @@ function openPerf(){
     charts.splice(0).forEach(c => { try { c.remove(); } catch {} });
     const names = pfNames().filter(n => (pfHist[n] || []).length > 1);
     b.innerHTML = names.length ? `<div class="xrow">Období: ${PERF_RANGES.map(([l, v]) => `<button class="xbtn" data-r="${v}" style="${String(v) === String(range) ? "border-color:var(--accent);color:var(--accent)" : ""}">${l}</button>`).join("")}</div>`
-      : `<p class="xnote">Zatím tu nejsou data. Importuj soubory ze Stocktrackeru (💼 Portfolio → 📥 Importovat) – načte se i list „Portfolio History“. Potom se každý den, kdy aplikaci otevřeš, přidá další den.</p>`;
+      : `<p class="xnote">${pfNames().length
+          ? `Portfolia máš (${pfNames().map(esc).join(", ")}), ale chybí jim historie. Nejspíš byla naimportovaná ve starší verzi aplikace, která list „Portfolio History“ ještě nečetla. Stačí soubory ze Stocktrackeru naimportovat znovu:`
+          : "Zatím tu nejsou data. Naimportuj soubory ze Stocktrackeru – načtou se pozice i list „Portfolio History“:"}</p>
+        <div class="xrow"><label class="primary" style="cursor:pointer">📥 Importovat ze Stocktrackeru (.xlsx)<input type="file" id="perfImp" accept=".xlsx,.xls" multiple hidden></label></div><div id="perfMsg"></div>
+        <p class="xnote">Můžeš vybrat všechny soubory najednou. Potom se každý den, kdy aplikaci otevřeš, přidá další den.</p>`;
+    const pi = b.querySelector("#perfImp");
+    if (pi) pi.onchange = async e => {
+      const files = [...e.target.files]; if (!files.length) return;
+      b.querySelector("#perfMsg").innerHTML = `<p class="xnote">Načítám ${files.length} soubor(ů)…</p>`;
+      try { const rep = await importFiles(files); const ok = pfNames().filter(n => (pfHist[n] || []).length > 1);
+        if (ok.length) re(); else b.querySelector("#perfMsg").innerHTML = `<p class="xnote">${rep.join("<br>")}<br>⚠️ V souborech jsem nenašel list „Portfolio History“ s daty.</p>`; }
+      catch (err) { b.querySelector("#perfMsg").innerHTML = `<p class="xnote" style="color:var(--down)">Import se nepodařil: ${esc(err.message || String(err))}</p>`; }
+    };
     b.querySelectorAll("[data-r]").forEach(x => x.onclick = () => { range = isNaN(+x.dataset.r) ? x.dataset.r : +x.dataset.r; store.set("perfRange", range); re(); });
     const from = rangeStart(range);
     names.forEach(n => {
