@@ -96,73 +96,168 @@ const czk = v => v == null ? "–" : Math.round(v).toLocaleString("cs-CZ") + " K
 const money = (v, cur = "USD") => v == null || isNaN(v) ? "–" : fmt(v) + " " + cur;
 
 // =====================================================================
-// 1) PORTFOLIO – quantity + average price per stock, P/L in USD and CZK
+// 1) PORTFOLIOS – several portfolios (e.g. Family, Markétka, Dávos), import from Stocktracker .xlsx,
+//    P/L in CZK and USD. Costs can be kept in CZK (as Stocktracker does with base currency CZK).
 // =====================================================================
-let holdings = store.get("holdings", {});
-const saveHoldings = () => store.set("holdings", holdings);
+let portfolios = store.get("portfolios", null);
+if (!portfolios){ const old = store.get("holdings", {}); portfolios = Object.keys(old).length ? { "Moje": old } : {}; store.set("portfolios", portfolios); }
+let pfView = store.get("pfView", "Vše");
+const savePf = () => { store.set("portfolios", portfolios); renderInfo(); };
+const pfNames = () => Object.keys(portfolios);
+const heldSyms = () => [...new Set(pfNames().flatMap(n => Object.keys(portfolios[n])))];
+const heldQty = sym => pfNames().reduce((a, n) => a + ((portfolios[n][sym] || {}).qty || 0), 0);
 HOOKS.extraTickers.push(() => {
-  const curs = new Set(Object.keys(holdings).map(s => (quotes[s] || {}).currency).filter(c => c && c !== "USD"));
-  return ["FX_IDC:USDCZK", ...[...curs].map(c => "FX_IDC:" + c + "USD")];
+  const curs = new Set(heldSyms().map(s => (quotes[s] || {}).currency).filter(c => c && c !== "USD" && c !== "CZK"));
+  return ["FX_IDC:USDCZK", ...heldSyms(), ...[...curs].map(c => "FX_IDC:" + c + "USD")];
 });
 // A currency we didn't know about yet (e.g. CAD after the first quotes arrive) → fetch its rate right away, once
 const fxAsked = new Set();
 HOOKS.afterQuotes.push(() => {
-  const need = Object.keys(holdings).map(s => (quotes[s] || {}).currency).filter(c => c && c !== "USD").map(c => "FX_IDC:" + c + "USD").filter(t => !quotes[t] && !fxAsked.has(t));
+  const need = heldSyms().map(s => (quotes[s] || {}).currency).filter(c => c && c !== "USD" && c !== "CZK").map(c => "FX_IDC:" + c + "USD").filter(t => !quotes[t] && !fxAsked.has(t));
   if (need.length){ need.forEach(t => fxAsked.add(t)); loadQuotes(); }
 });
-function posOf(sym){
-  const h = holdings[sym], q = quotes[sym]; if (!h || !q || q.close == null) return null;
-  const cur = q.currency || "USD", fx = fxToUSD(cur);
-  const value = h.qty * q.close, cost = h.qty * h.cost, pl = value - cost;
-  const day = q.change_abs != null ? h.qty * q.change_abs : null;
-  return { h, q, cur, fx, value, cost, pl, plPct: cost ? pl / cost * 100 : 0, day,
-    valueUSD: fx ? value * fx : null, plUSD: fx ? pl * fx : null, dayUSD: fx && day != null ? day * fx : null };
+const toCZK = cur => { const u = usdczk(); if (!u) return null; if (cur === "CZK") return 1; const f = fxToUSD(cur); return f ? f * u : null; };
+// One position (sym) in one portfolio, or summed over several portfolios
+function posOf(sym, names = pfNames()){
+  const q = quotes[sym]; if (!q || q.close == null) return null;
+  let qty = 0, costCZK = 0, costNative = 0; const cur = q.currency || "USD", fx = toCZK(cur);
+  for (const n of names){ const h = (portfolios[n] || {})[sym]; if (!h || !(h.qty > 0)) continue;
+    qty += h.qty;
+    if (h.costCur === "CZK"){ costCZK += h.qty * h.cost; costNative += fx ? h.qty * h.cost / fx : 0; }
+    else { costNative += h.qty * h.cost; costCZK += fx ? h.qty * h.cost * fx : 0; } }
+  if (!(qty > 0)) return null;
+  const value = qty * q.close, valueCZK = fx ? value * fx : null, plCZK = valueCZK != null ? valueCZK - costCZK : null;
+  const dayCZK = q.change_abs != null && fx ? qty * q.change_abs * fx : null;
+  return { sym, q, cur, qty, avg: costNative / qty, value, valueCZK, costCZK, plCZK, plPct: costCZK ? plCZK / costCZK * 100 : 0, plNative: value - costNative, dayCZK };
 }
-function editHolding(sym){
-  const h = holdings[sym] || { qty:"", cost:"" }, q = quotes[sym] || {};
+function editHolding(sym, pf){
+  const q = quotes[sym] || {};
   modal("Pozice – " + symOf(sym)[1], (b, re, d) => {
+    const names = pfNames(); if (!pf) pf = (pfView !== "Vše" && portfolios[pfView]) ? pfView : (names.find(n => portfolios[n][sym]) || names[0] || "Moje");
+    const h = (portfolios[pf] || {})[sym] || { qty:"", cost:"", costCur:"" };
     b.innerHTML = `<div class="xform">
+      <label>Portfolio</label><select id="hp">${[...new Set([...names, pf])].map(n => `<option ${n === pf ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="__new">+ Nové portfolio…</option></select>
       <label>Počet kusů</label><input id="hq" type="number" step="any" min="0" value="${h.qty}">
-      <label>Průměrná nákupní cena (${esc(q.currency || "USD")})</label><input id="hc" type="number" step="any" min="0" value="${h.cost || (q.close != null ? q.close : "")}">
-    </div><div class="xrow"><button class="primary" id="hs">Uložit</button>${holdings[sym] ? '<button class="xbtn danger" id="hd">Odebrat pozici</button>' : ""}</div>
-    <p class="xnote">Údaje se ukládají jen v tvém zařízení (a případně do tvé synchronizace).</p>`;
+      <label>Průměrná nákupní cena</label><div style="display:flex;gap:6px"><input id="hc" type="number" step="any" min="0" value="${h.cost || (q.close != null ? q.close : "")}" style="flex:1;min-width:0">
+        <select id="hcur"><option value="">${esc(q.currency || "USD")}</option><option value="CZK" ${h.costCur === "CZK" ? "selected" : ""}>CZK</option></select></div>
+    </div><div class="xrow"><button class="primary" id="hs">Uložit</button>${(portfolios[pf] || {})[sym] ? '<button class="xbtn danger" id="hd">Odebrat pozici</button>' : ""}</div>
+    <p class="xnote">Nákupní cenu můžeš zadat v měně akcie, nebo v Kč (jako ve Stocktrackeru se základní měnou CZK). Data se ukládají jen v tvém zařízení.</p>`;
+    b.querySelector("#hp").onchange = e => { if (e.target.value === "__new"){ const n = prompt("Název portfolia:"); if (n && n.trim()){ portfolios[n.trim()] = portfolios[n.trim()] || {}; pf = n.trim(); } re(); } else { pf = e.target.value; re(); } };
     b.querySelector("#hs").onclick = () => { const qty = parseFloat(b.querySelector("#hq").value), cost = parseFloat(b.querySelector("#hc").value);
-      if (qty > 0 && cost > 0){ holdings[sym] = { qty, cost }; saveHoldings(); d.close(); renderInfo(); loadQuotes(); } else alert("Zadej počet kusů a cenu větší než 0."); };
-    const del = b.querySelector("#hd"); if (del) del.onclick = () => { delete holdings[sym]; saveHoldings(); d.close(); renderInfo(); };
+      if (!(qty > 0 && cost > 0)) return alert("Zadej počet kusů a cenu větší než 0.");
+      portfolios[pf] = portfolios[pf] || {}; portfolios[pf][sym] = { qty, cost, costCur: b.querySelector("#hcur").value }; savePf(); d.close(); loadQuotes(); };
+    const del = b.querySelector("#hd"); if (del) del.onclick = () => { delete portfolios[pf][sym]; savePf(); d.close(); };
   });
 }
-HOOKS.itemMenu.push((p, full) => popBtn(p, holdings[full] ? "💼 Upravit pozici…" : "💼 Zadat pozici (kusy, cena)…", () => editHolding(full)));
+HOOKS.itemMenu.push((p, full) => popBtn(p, heldQty(full) > 0 ? "💼 Upravit pozici…" : "💼 Zadat pozici (kusy, cena)…", () => editHolding(full)));
 HOOKS.infoExtra.push(q => {
   const ps = posOf(current); if (!ps) return "";
-  return `<div class="xpos">💼 <b>${fmt(ps.h.qty, ps.h.qty % 1 ? 2 : 0)} ks</b> · nákup ${fmt(ps.h.cost)} · hodnota ${money(ps.value, ps.cur)}<br>
-    P/L <b class="${cls(ps.pl)}">${sign(ps.pl)} ${esc(ps.cur)} (${sign(ps.plPct)} %)</b>${usdczk() && ps.plUSD != null ? ` · ${czk(ps.plUSD * usdczk())}` : ""}</div>`;
+  const per = pfNames().filter(n => (portfolios[n][current] || {}).qty > 0);
+  return `<div class="xpos">💼 <b>${fmt(ps.qty, ps.qty % 1 ? 4 : 0)} ks</b>${per.length > 1 || (per[0] && pfNames().length > 1) ? ` <span style="color:var(--muted)">(${per.map(n => esc(n) + " " + fmt(portfolios[n][current].qty, portfolios[n][current].qty % 1 ? 2 : 0)).join(", ")})</span>` : ""}<br>
+    Hodnota ${czk(ps.valueCZK)} · P/L <b class="${cls(ps.plCZK)}">${ps.plCZK != null ? (ps.plCZK > 0 ? "+" : "") + czk(ps.plCZK) : "–"} (${sign(ps.plPct)} %)</b></div>`;
 });
+
+// ---- Import from Stocktracker (.xlsx, sheet "Portfolio") – parsed in the browser, nothing is uploaded ----
+let xlsxLib = null;
+const loadXlsx = () => xlsxLib || (xlsxLib = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"; s.onload = () => res(window.XLSX); s.onerror = () => { xlsxLib = null; rej(new Error("knihovnu pro Excel se nepodařilo načíst")); }; document.head.appendChild(s); }));
+async function scan(tickers, cols){
+  const r = await fetch("https://scanner.tradingview.com/global/scan", { method:"POST", body: JSON.stringify({ symbols:{ tickers }, columns: cols }) });
+  const j = await r.json(); const out = {}; (j.data || []).forEach(x => { const o = {}; cols.forEach((c, i) => o[c] = x.d[i]); out[x.s] = o; }); return out;
+}
+// Ticker from the spreadsheet → TradingView symbol (uses your lists first, then asks TradingView)
+async function resolveTickers(rows){
+  const fix = t => t.replace(/^TSE:/, "TSX:").replace(/^TSXV:/, "TSXV:").trim().toUpperCase();
+  const res = {}, unknown = [];
+  rows.forEach(r => { const t = fix(r.ticker); if (t.includes(":")) res[r.ticker] = t; else { const k = allItems().find(x => x.endsWith(":" + t)); if (k) res[r.ticker] = k; else unknown.push(r); } });
+  if (unknown.length){
+    const ex = ["NASDAQ","NYSE","AMEX","TSX","LSE","XETR","EURONEXT","OTC"];
+    const cands = unknown.flatMap(r => ex.map(e => e + ":" + fix(r.ticker)));
+    const found = await scan(cands, ["currency","description"]);
+    unknown.forEach(r => { const t = fix(r.ticker); const hit = ex.map(e => e + ":" + t).filter(s => found[s]);
+      res[r.ticker] = hit.find(s => !r.cur || found[s].currency === r.cur) || hit[0] || null; });
+  }
+  return res;
+}
+async function importFiles(files){
+  const XLSX = await loadXlsx();
+  const report = [];
+  for (const f of files){
+    const wb = XLSX.read(await f.arrayBuffer(), { type:"array", sheets:["Portfolio"] });
+    const ws = wb.Sheets["Portfolio"]; if (!ws){ report.push(`${f.name}: chybí list „Portfolio“`); continue; }
+    const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
+    const hi = rows.findIndex(r => r && r.some(c => String(c).trim().toUpperCase() === "TICKER") && r.some(c => String(c).trim().toUpperCase() === "SHARES"));
+    if (hi < 0){ report.push(`${f.name}: nenašel jsem tabulku s pozicemi`); continue; }
+    const H = rows[hi].map(c => String(c || "").trim().toUpperCase()), col = n => H.indexOf(n);
+    const cT = col("TICKER"), cS = col("SHARES"), cA = col("AVE COST"), cL = col("LAST PRICE"), cC = col("TRANSACTING CURRENCY"), cSt = col("STATUS");
+    const pos = [];
+    for (let i = hi + 1; i < rows.length; i++){ const r = rows[i]; if (!r || !r[cT]) continue;
+      const qty = +r[cS], cost = +r[cA]; if (!(qty > 0) || !(cost > 0)) continue;
+      if (cSt >= 0 && r[cSt] && !/active/i.test(String(r[cSt]))) continue;
+      pos.push({ ticker: String(r[cT]), qty, cost, last: +r[cL], cur: cC >= 0 && r[cC] ? String(r[cC]).trim().toUpperCase() : "" }); }
+    const map = await resolveTickers(pos);
+    const syms = [...new Set(Object.values(map).filter(Boolean))];
+    const qs = syms.length ? await scan(syms, ["close","currency"]) : {};
+    // Stocktracker shows values either in the stock's currency or in the base currency (CZK): compare its last price with the market price
+    const name = f.name.replace(/\.xlsx?$/i, "").split(" - ").pop().trim() || f.name;
+    const pf = {}, missing = [];
+    for (const p of pos){ const s = map[p.ticker]; if (!s){ missing.push(p.ticker); continue; }
+      const mq = qs[s]; const ratio = mq && mq.close ? p.last / mq.close : 1;
+      const costCur = ratio > 3 ? "CZK" : "";
+      const prev = pf[s]; if (prev){ const tq = prev.qty + p.qty; prev.cost = (prev.cost * prev.qty + p.cost * p.qty) / tq; prev.qty = tq; } else pf[s] = { qty: p.qty, cost: p.cost, costCur }; }
+    portfolios[name] = pf;
+    // make sure every held stock is in the lists
+    const port = sections.find(s => /portfolio/i.test(s.name)) || sections[0];
+    Object.keys(pf).forEach(s => { if (!allItems().includes(s)) port.items.push(s); });
+    report.push(`<b>${esc(name)}</b>: ${Object.keys(pf).length} pozic${missing.length ? ` · nenalezeno: ${esc(missing.join(", "))}` : ""}`);
+  }
+  save(); savePf(); renderList(); loadQuotes();
+  return report;
+}
+
 function openPortfolio(){
   modal("Portfolio", (b, re) => {
-    const rows = Object.keys(holdings).map(posOf).filter(Boolean).sort((a, c) => (c.valueUSD || 0) - (a.valueUSD || 0));
-    const syms = Object.keys(holdings);
-    const fx = usdczk();
-    const tot = rows.reduce((a, r) => ({ v: a.v + (r.valueUSD || 0), c: a.c + (r.fx ? r.cost * r.fx : 0), d: a.d + (r.dayUSD || 0) }), { v:0, c:0, d:0 });
+    const names = pfNames(); if (pfView !== "Vše" && !portfolios[pfView]) pfView = "Vše";
+    const sel = pfView === "Vše" ? names : [pfView];
+    const rows = [...new Set(sel.flatMap(n => Object.keys(portfolios[n])))].map(s => posOf(s, sel)).filter(Boolean).sort((a, c) => (c.valueCZK || 0) - (a.valueCZK || 0));
+    const pending = [...new Set(sel.flatMap(n => Object.keys(portfolios[n])))].length - rows.length;
+    const u = usdczk();
+    const tot = rows.reduce((a, r) => ({ v: a.v + (r.valueCZK || 0), c: a.c + (r.costCZK || 0), d: a.d + (r.dayCZK || 0) }), { v:0, c:0, d:0 });
     const pl = tot.v - tot.c;
-    b.innerHTML = rows.length ? `<div class="xsum">
-        <div><small>Hodnota</small><b>${money(tot.v)}</b><small>${fx ? czk(tot.v * fx) : ""}</small></div>
-        <div><small>Celkový zisk / ztráta</small><b class="${cls(pl)}">${sign(pl)} USD</b><small class="${cls(pl)}">${tot.c ? sign(pl / tot.c * 100) + " %" : ""}${fx ? " · " + czk(pl * fx) : ""}</small></div>
-        <div><small>Dnes</small><b class="${cls(tot.d)}">${sign(tot.d)} USD</b><small class="${cls(tot.d)}">${tot.v ? sign(tot.d / (tot.v - tot.d) * 100) + " %" : ""}${fx ? " · " + czk(tot.d * fx) : ""}</small></div>
-        <div><small>Kurz USD/CZK</small><b>${fx ? fmt(fx, 3) : "–"}</b><small>${rows.length} pozic</small></div>
+    const tabs = ["Vše", ...names].map(n => `<button class="xbtn" data-pf="${esc(n)}" style="${n === pfView ? "border-color:var(--accent);color:var(--accent)" : ""}">${esc(n)}</button>`).join("");
+    b.innerHTML = `<div class="xrow">${tabs}<span style="flex:1"></span>
+        <label class="xbtn" style="cursor:pointer">📥 Importovat ze Stocktrackeru (.xlsx)<input type="file" id="pfImp" accept=".xlsx,.xls" multiple hidden></label>
+        <button class="xbtn" id="pfNew">+ Portfolio</button>${pfView !== "Vše" ? '<button class="xbtn danger" id="pfDel">Smazat portfolio</button>' : ""}</div>
+      <div id="pfMsg"></div>` +
+      (rows.length ? `<div class="xsum">
+        <div><small>Hodnota</small><b>${czk(tot.v)}</b><small>${u ? money(tot.v / u) : ""}</small></div>
+        <div><small>Nerealizovaný zisk / ztráta</small><b class="${cls(pl)}">${pl > 0 ? "+" : ""}${czk(pl)}</b><small class="${cls(pl)}">${tot.c ? sign(pl / tot.c * 100) + " %" : ""}${u ? " · " + sign(pl / u) + " USD" : ""}</small></div>
+        <div><small>Dnes</small><b class="${cls(tot.d)}">${tot.d > 0 ? "+" : ""}${czk(tot.d)}</b><small class="${cls(tot.d)}">${tot.v ? sign(tot.d / (tot.v - tot.d) * 100) + " %" : ""}</small></div>
+        <div><small>Kurz USD/CZK</small><b>${u ? fmt(u, 3) : "–"}</b><small>${rows.length} pozic</small></div>
       </div>
-      <div style="overflow:auto"><table class="xt"><thead><tr><th>Akcie</th><th>Kusů</th><th>Nákup</th><th>Cena</th><th>Hodnota</th><th>P/L</th><th>P/L %</th><th>Dnes</th><th>Váha</th></tr></thead><tbody>
-      ${rows.map(r => `<tr class="click" data-s="${esc(Object.keys(holdings).find(k => holdings[k] === r.h))}"><td><b>${esc(symOf(Object.keys(holdings).find(k => holdings[k] === r.h))[1])}</b></td>
-        <td>${fmt(r.h.qty, r.h.qty % 1 ? 2 : 0)}</td><td>${fmt(r.h.cost)}</td><td>${fmt(r.q.close)}</td><td>${money(r.value, r.cur)}</td>
-        <td class="${cls(r.pl)}">${sign(r.pl)}</td><td class="${cls(r.pl)}">${sign(r.plPct)} %</td><td class="${cls(r.day)}">${r.day != null ? sign(r.day) : "–"}</td>
-        <td>${tot.v && r.valueUSD ? fmt(r.valueUSD / tot.v * 100, 1) + " %" : "–"}</td></tr>`).join("")}
-      </tbody></table></div>` : `<p class="xnote">Zatím tu nic není. U akcie v seznamu klikni na <b>⋯ → Zadat pozici</b> a vyplň počet kusů a nákupní cenu.</p>`;
-    if (syms.length > rows.length) b.innerHTML += `<p class="xnote">Některé pozice čekají na načtení cen…</p>`;
-    b.innerHTML += `<p class="xnote">Hodnoty v jiné měně než USD (např. CAD u CSU) se převádějí aktuálním kurzem. Převod na Kč podle USD/CZK.</p>`;
-    b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => editHolding(tr.dataset.s));
+      <div style="overflow:auto"><table class="xt"><thead><tr><th>Akcie</th><th>Kusů</th><th>Prům. cena</th><th>Cena</th><th>Hodnota</th><th>P/L</th><th>P/L %</th><th>Dnes</th><th>Váha</th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="click" data-s="${esc(r.sym)}"><td><b>${esc(symOf(r.sym)[1])}</b></td>
+        <td>${fmt(r.qty, r.qty % 1 ? 4 : 0)}</td><td>${fmt(r.avg)} ${esc(r.cur)}</td><td>${fmt(r.q.close)}</td><td>${czk(r.valueCZK)}</td>
+        <td class="${cls(r.plCZK)}">${r.plCZK > 0 ? "+" : ""}${czk(r.plCZK)}</td><td class="${cls(r.plCZK)}">${sign(r.plPct)} %</td><td class="${cls(r.dayCZK)}">${r.dayCZK != null ? (r.dayCZK > 0 ? "+" : "") + czk(r.dayCZK) : "–"}</td>
+        <td>${tot.v && r.valueCZK ? fmt(r.valueCZK / tot.v * 100, 1) + " %" : "–"}</td></tr>`).join("")}
+      </tbody></table></div>` : `<p class="xnote">${names.length ? "V tomto portfoliu zatím nic není." : "Zatím žádné portfolio."} Importuj své soubory ze Stocktrackeru (list „Portfolio“), nebo u akcie v seznamu klikni na <b>⋯ → Zadat pozici</b>.</p>`) +
+      (pending > 0 ? `<p class="xnote">Načítám ceny pro ${pending} pozic…</p>` : "") +
+      `<p class="xnote">P/L se počítá v Kč: aktuální hodnota (kurz dnes) minus nákupní cena. U portfolií vedených v Kč (Stocktracker se základní měnou CZK) tak zahrnuje i vliv kurzu, stejně jako ve Stocktrackeru. Import čte soubor jen v tomto zařízení, nic se nikam neposílá.</p>`;
+    b.querySelectorAll("[data-pf]").forEach(x => x.onclick = () => { pfView = x.dataset.pf; store.set("pfView", pfView); re(); });
+    b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => editHolding(tr.dataset.s, pfView !== "Vše" ? pfView : null));
+    b.querySelector("#pfNew").onclick = () => { const n = prompt("Název nového portfolia:"); if (n && n.trim()){ portfolios[n.trim()] = portfolios[n.trim()] || {}; pfView = n.trim(); savePf(); re(); } };
+    const del = b.querySelector("#pfDel"); if (del) del.onclick = () => { if (confirm(`Smazat portfolio „${pfView}“?`)){ delete portfolios[pfView]; pfView = "Vše"; savePf(); re(); } };
+    b.querySelector("#pfImp").onchange = async e => {
+      const files = [...e.target.files]; if (!files.length) return;
+      const exist = files.map(f => f.name.replace(/\.xlsx?$/i, "").split(" - ").pop().trim()).filter(n => portfolios[n]);
+      if (exist.length && !confirm(`Portfolio ${exist.join(", ")} už existuje a import ho nahradí. Pokračovat?`)) return;
+      b.querySelector("#pfMsg").innerHTML = `<p class="xnote">Načítám ${files.length} soubor(ů)…</p>`;
+      try { const rep = await importFiles(files); setTimeout(() => { re(); b.querySelector("#pfMsg").innerHTML = `<p class="xnote">✅ ${rep.join("<br>")}</p>`; }, 1500); }
+      catch (err) { b.querySelector("#pfMsg").innerHTML = `<p class="xnote" style="color:var(--down)">Import se nepodařil: ${esc(err.message || String(err))}</p>`; }
+    };
   }, true);
 }
 topBtn("portfolio", "Portfolio", "Portfolio – zisk/ztráta", openPortfolio);
-
+window.__pfImport = importFiles; // used for local testing
 // =====================================================================
 // 2) EARNINGS – next/last results in the card, markers in the chart
 // =====================================================================
@@ -342,7 +437,7 @@ function openHeatmap(){
         const q = quotes[full] || {}, s = q.change != null && extSession(q) && q[extSession(q) + "market_change"] != null ? q[extSession(q) + "market_change"] : null;
         const t = el("button", { title: (q.description || full) }, `<b>${esc(symOf(full)[1])}</b><span>${q.change != null ? sign(q.change) + " %" : "–"}</span>${s != null ? `<span style="opacity:.75;font-size:11px">${extSession(q)} ${sign(s)} %</span>` : ""}`);
         t.style.background = heatColor(q.change);
-        if (holdings[full]){ const ps = posOf(full); if (ps && ps.valueUSD) t.style.outline = "2px solid #e0b84a55"; }
+        if (heldQty(full) > 0) t.style.outline = "2px solid #e0b84acc";
         t.onclick = () => { m.d.close(); select(full); };
         g.appendChild(t);
       });
@@ -477,7 +572,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["sections","inds","holdings","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["sections","inds","portfolios","pfView","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 let ghToken = store.get("ghtoken", ""), gistId = store.get("gistid", ""), localStamp = store.get("syncStamp", 0), pushTimer = null, applying = false, lastPull = 0, syncStatus = "";
 const origSet = store.set;
