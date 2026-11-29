@@ -1348,7 +1348,7 @@ function renderDrawings(W, H){
   svg.setAttribute("width", W); svg.setAttribute("height", H);
   svg.style.width = W + "px"; svg.style.height = H + "px";
   let s = "";
-  const all = pending ? [...drawings, pending] : drawings;
+  const all = [...drawings]; if (pending) all.push(pending); if (quick) all.push(quick);
   for (const d of all){
     const P = d.pts.map(toXY);
     if (!P.length || P.some(([x, y]) => x == null || y == null || isNaN(x) || isNaN(y))) continue;
@@ -1494,13 +1494,29 @@ svgEl.addEventListener("pointerup", e => {
   if (drag){ if (drag.moved) { saveDrawings(); justDragged = true; } drag = null; }
 });
 svgEl.addEventListener("contextmenu", e => { if (pending && TOOL[pending.type].n === -1){ e.preventDefault(); finishMulti(); } });
+
+// Shift + click = quick measure (like TradingView): click again to fix it, next click clears it. Not saved.
+let quick = null;
+const wrapEl = $("chartWrap");
+wrapEl.addEventListener("pointerdown", e => {
+  if (!chart || !bars.length || tool !== "cursor" || e.button !== 0) return;
+  const r = svgEl.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+  if (x < 0 || y < 0 || x > r.width || y > r.height) { if (quick && !quick.active){ quick = null; drawVer++; } return; }
+  if (quick && quick.active){ quick.pts[1] = fromXY(x, y); quick.active = false; e.stopPropagation(); e.preventDefault(); drawVer++; return; }
+  if (e.shiftKey){ const p = fromXY(x, y); quick = { id:"quick", type:"measure", color:BLUE, pts:[p, { ...p }], active:true }; e.stopPropagation(); e.preventDefault(); drawVer++; return; }
+  if (quick){ quick = null; drawVer++; }
+}, true);
+wrapEl.addEventListener("pointermove", e => {
+  if (!quick || !quick.active) return;
+  const r = svgEl.getBoundingClientRect(); quick.pts[1] = fromXY(e.clientX - r.left, e.clientY - r.top); drawVer++;
+}, true);
 addEventListener("keydown", e => {
   if (e.target.matches("input, select, textarea")) return;
   const mod = e.ctrlKey || e.metaKey;
   if (mod && (e.key === "z" || e.key === "Z") && !e.shiftKey){ e.preventDefault(); undo(); return; }
   if (mod && (e.key === "y" || e.key === "Y" || ((e.key === "z" || e.key === "Z") && e.shiftKey))){ e.preventDefault(); redo(); return; }
   if (e.key === "Enter" && pending && TOOL[pending.type].n === -1){ finishMulti(); return; }
-  if (e.key === "Escape"){ closeFly(); if (tool !== "cursor") setTool("cursor"); else selectDrawing(null); }
+  if (e.key === "Escape"){ closeFly(); if (quick){ quick = null; drawVer++; return; } if (tool !== "cursor") setTool("cursor"); else selectDrawing(null); }
   if ((e.key === "Delete" || e.key === "Backspace") && selected != null){ e.preventDefault(); deleteSelected(); }
 });
 
