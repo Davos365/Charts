@@ -935,6 +935,8 @@ const ICON = {
   magnet:'<path d="M5 3v7a5 5 0 0010 0V3"/><path d="M5 6h3M12 6h3"/>',
   eye:'<path d="M2 10s3-5.5 8-5.5S18 10 18 10s-3 5.5-8 5.5S2 10 2 10z"/><circle cx="10" cy="10" r="2.4"/>',
   trash:'<path d="M4 6h12M8 6V4h4v2M6 6l1 11h6l1-11"/>',
+  lock:'<rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 016 0V9"/>',
+  unlock:'<rect x="4.5" y="9" width="11" height="8" rx="1.5"/><path d="M7 9V6.5a3 3 0 015.8-1"/>',
   undo:'<path d="M7 4L3 8l4 4"/><path d="M3 8h9a4.5 4.5 0 010 9H8"/>',
   redo:'<path d="M13 4l4 4-4 4"/><path d="M17 8H8a4.5 4.5 0 000 9h4"/>',
 };
@@ -996,7 +998,7 @@ const lastInGroup = store.get("lastTools", {});
 const FIB = [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1];
 const FIB_COL = ["#9aa1b2","#ef5350","#ff8a65","#26a69a","#3d7bfd","#9c7bff","#9aa1b2","#e0b84a","#f06292","#4dd0e1","#ff8a65"];
 
-let tool = "cursor", magnet = store.get("magnet", false), hideDraw = false;
+let tool = "cursor", magnet = store.get("magnet", false), hideDraw = false, lockAll = store.get("lockAll", false);
 let drawings = [], selected = null, pending = null, drawVer = 0, justDragged = false;
 
 // ---- Undo / redo (per stock, while the app is open) ----
@@ -1031,6 +1033,7 @@ function renderLeftBar(){
   sep();
   add(glyph("magnet"), "Magnet – přichytit k cenám svíček", magnet ? "on" : "", () => { toggleMagnet(); });
   add(glyph("eye"), hideDraw ? "Zobrazit kresby" : "Skrýt kresby", hideDraw ? "on" : "", () => { toggleHide(); });
+  add(glyph(lockAll ? "lock" : "unlock"), lockAll ? "Kresby jsou zamčené (klikni pro odemčení)" : "Zamknout všechny kresby", lockAll ? "on" : "", () => { lockAll = !lockAll; store.set("lockAll", lockAll); drawVer++; renderLeftBar(); });
   add(glyph("trash"), "Smazat všechny kresby", "", () => clearAll());
   sep();
   add(glyph("undo"), "Zpět (Ctrl+Z)", "", undo).dataset.undo = "1";
@@ -1397,7 +1400,7 @@ function renderDrawings(W, H){
     // Generic hit area along the drawing's points, unless the renderer made its own
     if (!o.hit && P.length > 1) o.hit = `<polyline class="hit" data-id="${d.id}" points="${J(P)}" fill="none" stroke="transparent" stroke-width="12"/>`;
     s += `<g>${body}${o.hit}${drawLabel(d, P, W)}`;
-    if (o.sel && TOOL[d.type].n !== 0) P.forEach(([x, y], k) => {
+    if (o.sel && TOOL[d.type].n !== 0 && !d.locked && !lockAll) P.forEach(([x, y], k) => {
       const hy = d.type === "vline" ? H/2 : y, hx = (d.type === "hline") ? W/2 : x;
       s += `<circle class="handle" data-id="${d.id}" data-pt="${k}" cx="${hx}" cy="${hy}" r="6" fill="#0f1117" stroke="${d.color}" stroke-width="2"/>`;
     });
@@ -1498,6 +1501,7 @@ svgEl.addEventListener("pointerdown", e => {
   e.preventDefault(); e.stopPropagation();
   const d = drawings.find(x => String(x.id) === id); if (!d) return;
   selectDrawing(d.id);
+  if (d.locked || lockAll) return; // locked: can be selected (to unlock or edit settings), but not moved
   drag = { id: d.id, pt: t.dataset.pt != null ? +t.dataset.pt : -1, start: fromXY(x, y), sx: x, sy: y, orig: d.pts.map(p => ({ ...p })), moved: false };
   svgEl.setPointerCapture(e.pointerId);
 });
