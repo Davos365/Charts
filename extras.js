@@ -102,7 +102,7 @@ const money = (v, cur = "USD") => v == null || isNaN(v) ? "–" : fmt(v) + " " +
 let portfolios = store.get("portfolios", null);
 if (!portfolios){ const old = store.get("holdings", {}); portfolios = Object.keys(old).length ? { "Moje": old } : {}; store.set("portfolios", portfolios); }
 let pfView = store.get("pfView", "Vše");
-const savePf = () => { store.set("portfolios", portfolios); renderInfo(); };
+const savePf = () => { store.set("portfolios", portfolios); renderInfo(); drawVer++; };
 const pfNames = () => Object.keys(portfolios);
 const heldSyms = () => [...new Set(pfNames().flatMap(n => Object.keys(portfolios[n])))];
 const heldQty = sym => pfNames().reduce((a, n) => a + ((portfolios[n][sym] || {}).qty || 0), 0);
@@ -150,11 +150,29 @@ function editHolding(sym, pf){
   });
 }
 HOOKS.itemMenu.push((p, full) => popBtn(p, heldQty(full) > 0 ? "💼 Upravit pozici…" : "💼 Zadat pozici (kusy, cena)…", () => editHolding(full)));
+// Colour per portfolio (used in the card, the avg-price lines and the performance charts)
+const PF_COL = ["#4dd0e1", "#e0b84a", "#f06292", "#aed581", "#ba68c8", "#ff8a65"];
+const pfColor = n => PF_COL[Math.max(0, pfNames().indexOf(n)) % PF_COL.length];
+const qtyFmt = v => fmt(v, v % 1 ? (v < 10 ? 4 : 2) : 0);
 HOOKS.infoExtra.push(q => {
-  const ps = posOf(current); if (!ps) return "";
-  const per = pfNames().filter(n => (portfolios[n][current] || {}).qty > 0);
-  return `<div class="xpos">💼 <b>${fmt(ps.qty, ps.qty % 1 ? 4 : 0)} ks</b>${per.length > 1 || (per[0] && pfNames().length > 1) ? ` <span style="color:var(--muted)">(${per.map(n => esc(n) + " " + fmt(portfolios[n][current].qty, portfolios[n][current].qty % 1 ? 2 : 0)).join(", ")})</span>` : ""}<br>
-    Hodnota ${czk(ps.valueCZK)} · P/L <b class="${cls(ps.plCZK)}">${ps.plCZK != null ? (ps.plCZK > 0 ? "+" : "") + czk(ps.plCZK) : "–"} (${sign(ps.plPct)} %)</b></div>`;
+  const per = pfNames().map(n => posOf(current, [n]) && { n, ps: posOf(current, [n]) }).filter(Boolean);
+  if (!per.length) return "";
+  const tot = posOf(current);
+  const line = ({ n, ps }) => `<div style="display:flex;gap:6px;align-items:baseline;margin-top:3px"><span style="color:${pfColor(n)};font-weight:600;min-width:62px">${esc(n)}</span>
+    <span style="flex:1">${qtyFmt(ps.qty)} ks · Ø ${fmt(ps.avg)} ${esc(ps.cur)}</span><b class="${cls(ps.plCZK)}">${ps.plCZK != null ? (ps.plCZK > 0 ? "+" : "") + czk(ps.plCZK) : "–"} <small>(${sign(ps.plPct)} %)</small></b></div>`;
+  return `<div class="xpos">💼 ${per.map(line).join("")}${per.length > 1 ? `<div style="display:flex;gap:6px;margin-top:5px;padding-top:4px;border-top:1px solid var(--line)"><span style="min-width:62px;font-weight:600">Celkem</span><span style="flex:1">${qtyFmt(tot.qty)} ks · ${czk(tot.valueCZK)}</span><b class="${cls(tot.plCZK)}">${tot.plCZK > 0 ? "+" : ""}${czk(tot.plCZK)} <small>(${sign(tot.plPct)} %)</small></b></div>` : ""}</div>`;
+});
+// Dotted line at each portfolio's average purchase price in the chart.
+// For portfolios kept in CZK it is the break-even price at today's exchange rate.
+HOOKS.overlay.push((W, H) => {
+  let s = "";
+  pfNames().forEach(n => {
+    const ps = posOf(current, [n]); if (!ps || !(ps.avg > 0)) return;
+    const y = Y(ps.avg); if (y == null || y < 0 || y > H) return; const c = pfColor(n);
+    s += `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${c}" stroke-opacity=".85" stroke-width="1" stroke-dasharray="1.5 3"/>
+      <text x="6" y="${y - 4}" fill="${c}" font-size="11" font-family="system-ui,sans-serif">${esc(n)} Ø ${fmt(ps.avg)}</text>`;
+  });
+  return s;
 });
 
 // ---- Import from Stocktracker (.xlsx, sheet "Portfolio") – parsed in the browser, nothing is uploaded ----
@@ -182,7 +200,7 @@ async function importFiles(files){
   const XLSX = await loadXlsx();
   const report = [];
   for (const f of files){
-    const wb = XLSX.read(await f.arrayBuffer(), { type:"array", sheets:["Portfolio"] });
+    const wb = XLSX.read(await f.arrayBuffer(), { type:"array", sheets:["Portfolio", "Portfolio History"] });
     const ws = wb.Sheets["Portfolio"]; if (!ws){ report.push(`${f.name}: chybí list „Portfolio“`); continue; }
     const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
     const hi = rows.findIndex(r => r && r.some(c => String(c).trim().toUpperCase() === "TICKER") && r.some(c => String(c).trim().toUpperCase() === "SHARES"));
@@ -205,6 +223,29 @@ async function importFiles(files){
       const costCur = ratio > 3 ? "CZK" : "";
       const prev = pf[s]; if (prev){ const tq = prev.qty + p.qty; prev.cost = (prev.cost * prev.qty + p.cost * p.qty) / tq; prev.qty = tq; } else pf[s] = { qty: p.qty, cost: p.cost, costCur }; }
     portfolios[name] = pf;
+    pfMeta[name] = { base: Object.values(pf).some(h => h.costCur === "CZK") ? "CZK" : "USD" };
+    // Daily history (Date, Cumulative Cost, Market Value) → performance chart
+    const hs = wb.Sheets["Portfolio History"];
+    if (hs){
+      const hr = XLSX.utils.sheet_to_json(hs, { header:1, raw:true, defval:null });
+      const hh = hr.findIndex(r => r && r.some(c => /^date$/i.test(String(c).trim())) && r.some(c => /market value/i.test(String(c))));
+      if (hh >= 0){
+        const HH = hr[hh].map(c => String(c || "").trim().toLowerCase());
+        const cD = HH.indexOf("date"), cCo = HH.findIndex(c => c.includes("cost")), cMv = HH.findIndex(c => c.includes("market value")), cTp = HH.findIndex(c => c.includes("total p/l"));
+        const byDay = {};
+        for (let i = hh + 1; i < hr.length; i++){ const r = hr[i]; if (!r || typeof r[cD] !== "number") continue;
+          const mv = +r[cMv], co = +r[cCo]; if (!(mv > 0) || !(co > 0)) continue;
+          // v = invested + total P/L (realised gains and dividends stay in, so selling with profit isn't a "loss")
+          const tp = cTp >= 0 && isFinite(+r[cTp]) ? +r[cTp] : mv - co;
+          byDay[new Date(Math.round((r[cD] - 25569) * 864e5)).toISOString().slice(0, 10)] = { cost: co, mv, v: co + tp }; }
+        pfHist[name] = Object.keys(byDay).sort().map(d => ({ d, ...byDay[d] }));
+        // Which currency is the history in? Compare its last value with today's value of the positions (mostly USD)
+        const lastH = pfHist[name][pfHist[name].length - 1];
+        const valNative = Object.entries(pf).reduce((a, [s, h]) => a + h.qty * ((qs[s] || {}).close || 0), 0);
+        if (lastH && valNative > 0) pfMeta[name].base = lastH.mv / valNative > 3 ? "CZK" : "USD";
+      }
+    }
+    store.set("pfMeta", pfMeta); store.set("pfHist", pfHist);
     // make sure every held stock is in the lists
     const port = sections.find(s => /portfolio/i.test(s.name)) || sections[0];
     Object.keys(pf).forEach(s => { if (!allItems().includes(s)) port.items.push(s); });
@@ -258,6 +299,94 @@ function openPortfolio(){
 }
 topBtn("portfolio", "Portfolio", "Portfolio – zisk/ztráta", openPortfolio);
 window.__pfImport = importFiles; // used for local testing
+
+// ---- Daily history + performance charts vs SPY ----
+let pfMeta = store.get("pfMeta", {}), pfHist = store.get("pfHist", {});
+const pfBase = n => (pfMeta[n] && pfMeta[n].base) || (Object.values(portfolios[n] || {}).some(h => h.costCur === "CZK") ? "CZK" : "USD");
+// Each day the app is open, store today's value and invested amount of every portfolio (in its base currency)
+HOOKS.afterQuotes.push(() => {
+  const u = usdczk(); if (!u) return;
+  const day = nyDate(); let changed = false;
+  for (const n of pfNames()){
+    const syms = Object.keys(portfolios[n]).filter(s => portfolios[n][s].qty > 0); if (!syms.length) continue;
+    const ps = syms.map(s => posOf(s, [n])); if (ps.some(p => !p || p.valueCZK == null)) continue; // wait until every price is in
+    let mv = ps.reduce((a, p) => a + p.valueCZK, 0), cost = ps.reduce((a, p) => a + p.costCZK, 0);
+    if (pfBase(n) === "USD"){ mv /= u; cost /= u; }
+    const h = pfHist[n] = pfHist[n] || [], last = h[h.length - 1];
+    if (last && last.d > day) continue;
+    // Stocktracker counts the invested amount at historical FX rates; align our figure to its last value once,
+    // so the switch from imported to live data isn't mistaken for a deposit
+    // Realised P/L + dividends from Stocktracker stay part of the value
+    if (last && !last.live){ pfMeta[n] = { ...(pfMeta[n] || {}), off: last.cost - cost, rz: (last.v != null ? last.v - last.mv : 0) }; store.set("pfMeta", pfMeta); }
+    cost += (pfMeta[n] && pfMeta[n].off) || 0;
+    const v = mv + ((pfMeta[n] && pfMeta[n].rz) || 0);
+    if (last && last.d === day){ if (Math.abs(last.mv - mv) > 0.01 || Math.abs(last.cost - cost) > 0.01){ last.mv = mv; last.cost = cost; last.v = v; last.live = 1; changed = true; } }
+    else { h.push({ d: day, cost, mv, v, live: 1 }); changed = true; }
+  }
+  if (changed) store.set("pfHist", pfHist);
+});
+// Time-weighted return: new money (change of invested amount) does not count as performance
+function twr(h){
+  const out = []; if (!h || !h.length) return out;
+  const val = x => x.v != null ? x.v : x.mv;
+  let cum = val(h[0]) / h[0].cost;
+  out.push({ time: h[0].d, value: (cum - 1) * 100 });
+  for (let i = 1; i < h.length; i++){
+    const flow = h[i].cost - h[i - 1].cost, prev = val(h[i - 1]);
+    if (prev > 0) cum *= (val(h[i]) - flow) / prev;
+    out.push({ time: h[i].d, value: (cum - 1) * 100 });
+  }
+  return out;
+}
+async function benchSeries(sym, inCZK, from){
+  const b = await fetchBars(sym, "1day");
+  let fx = null;
+  if (inCZK){ const f = await fetchBars("FX_IDC:USDCZK", "1day"); fx = new Map(f.map(x => [String(x.time), x.close])); }
+  const pts = []; let lastFx = null, base = null;
+  for (const x of b){ const d = String(x.time); if (fx && fx.has(d)) lastFx = fx.get(d);
+    if (d < from) continue; const v = x.close * (inCZK ? (lastFx || NaN) : 1); if (!isFinite(v)) continue;
+    if (base == null) base = v; pts.push({ time: d, value: (v / base - 1) * 100 }); }
+  return pts;
+}
+function openPerf(){
+  const charts = [];
+  const m = modal("Výkonnost portfolií vs SPY", b => {
+    const names = pfNames().filter(n => (pfHist[n] || []).length > 1);
+    b.innerHTML = names.length ? "" : `<p class="xnote">Zatím tu nejsou data. Importuj soubory ze Stocktrackeru (💼 Portfolio → 📥 Importovat) – načte se i list „Portfolio History“. Potom se každý den, kdy aplikaci otevřeš, přidá další den.</p>`;
+    names.forEach(n => {
+      const h = pfHist[n], last = h[h.length - 1], base = pfBase(n), c = pfColor(n), tpl = (last.v != null ? last.v : last.mv) - last.cost;
+      const ret = twr(h), myRet = ret[ret.length - 1].value;
+      const box = el("div", { className:"xpf" });
+      box.innerHTML = `<div class="xrow" style="margin:14px 0 6px"><b style="color:${c};font-size:16px">${esc(n)}</b>
+        <span class="xnote" style="margin:0">od ${new Date(h[0].d).toLocaleDateString("cs-CZ")} · hodnota <b>${base === "CZK" ? czk(last.mv) : money(last.mv)}</b> · vloženo ${base === "CZK" ? czk(last.cost) : money(last.cost)} · celkový P/L <b class="${cls(tpl)}">${base === "CZK" ? (tpl > 0 ? "+" : "") + czk(tpl) : sign(tpl) + " USD"}</b></span>
+        <span style="flex:1"></span><span class="xnote" style="margin:0" data-res>Výkonnost <b class="${cls(myRet)}">${sign(myRet)} %</b> · SPY …</span></div>
+        <div style="position:relative;height:230px;border:1px solid var(--line);border-radius:8px;overflow:hidden" data-c></div>`;
+      b.appendChild(box);
+      requestAnimationFrame(async () => {
+        const cont = box.querySelector("[data-c]");
+        const ch = LC.createChart(cont, { autoSize:true, layout:{ background:{ type:"solid", color:"#0f1117" }, textColor:"#9aa1b2", fontSize:11 },
+          grid:{ vertLines:{ color:"#161a23" }, horzLines:{ color:"#161a23" } }, rightPriceScale:{ borderColor:"#262b38" },
+          timeScale:{ borderColor:"#262b38" }, localization:{ locale:"cs-CZ", priceFormatter: v => (v > 0 ? "+" : "") + v.toFixed(1) + " %" } });
+        charts.push(ch);
+        const ps = ch.addSeries(LC.AreaSeries, { lineColor:c, topColor:c + "44", bottomColor:c + "05", lineWidth:2, priceLineVisible:false, title:n });
+        ps.setData(ret);
+        ps.createPriceLine({ price:0, color:"#7d849666", lineWidth:1, lineStyle:2, axisLabelVisible:false });
+        try {
+          const spy = await benchSeries("AMEX:SPY", base === "CZK", h[0].d);
+          const ss = ch.addSeries(LC.LineSeries, { color:"#9aa1b2", lineWidth:2, lineStyle:0, priceLineVisible:false, title:"SPY" + (base === "CZK" ? " (v Kč)" : "") });
+          ss.setData(spy);
+          const sr = spy.length ? spy[spy.length - 1].value : null, diff = sr != null ? myRet - sr : null;
+          box.querySelector("[data-res]").innerHTML = `Výkonnost <b class="${cls(myRet)}">${sign(myRet)} %</b> · SPY${base === "CZK" ? " v Kč" : ""} <b class="${cls(sr)}">${sr != null ? sign(sr) + " %" : "–"}</b>${diff != null ? ` · <b class="${cls(diff)}">${diff >= 0 ? "o " + fmt(diff) + " p. b. lépe" : "o " + fmt(-diff) + " p. b. hůře"}</b>` : ""}`;
+        } catch (e) { box.querySelector("[data-res]").innerHTML = `Výkonnost <b class="${cls(myRet)}">${sign(myRet)} %</b> · SPY se nepodařilo načíst${e.needKey ? " (chybí klíč Twelve Data)" : ""}`; }
+        ch.timeScale().fitContent();
+      });
+    });
+    if (names.length) b.appendChild(el("p", { className:"xnote" }, "Výkonnost je časově vážená (TWR): vklady a výběry se nepočítají jako zisk, takže je férově srovnatelná s indexem. Portfolia vedená v Kč se porovnávají se SPY přepočteným na Kč (včetně vlivu kurzu), Family se SPY v USD. Historie pochází ze Stocktrackeru (list Portfolio History) a aplikace každý den, kdy ji otevřeš, přidá aktuální hodnotu. SPY stojí 1 kredit Twelve Data denně (+1 za kurz USD/CZK)."));
+  }, true);
+  m.d.addEventListener("close", () => charts.forEach(c => { try { c.remove(); } catch {} }));
+}
+topBtn("compare", "Výkonnost", "Výkonnost portfolií vs SPY", openPerf);
+HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.compare) + "<small>Výkonnost</small>", false, () => { closeSheet(); openPerf(); }));
 // =====================================================================
 // 2) EARNINGS – next/last results in the card, markers in the chart
 // =====================================================================
@@ -572,7 +701,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["sections","inds","portfolios","pfView","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 let ghToken = store.get("ghtoken", ""), gistId = store.get("gistid", ""), localStamp = store.get("syncStamp", 0), pushTimer = null, applying = false, lastPull = 0, syncStatus = "";
 const origSet = store.set;
@@ -640,6 +769,120 @@ topBtn("sync", "", "Synchronizace mezi zařízeními", openSync);
 // Also from the settings dialog
 $("setDlg").querySelector(".body").insertAdjacentHTML("beforeend", `<h4 style="margin-top:16px">Synchronizace</h4><p style="margin:0"><button class="xbtn" id="openSync">Nastavit synchronizaci mezi zařízeními</button></p>`);
 $("openSync").onclick = () => { $("setDlg").close(); openSync(); };
+
+// =====================================================================
+// 10) DRAWING SETTINGS – Styl / Text / Souřadnice / Viditelnost, default style per tool
+// =====================================================================
+const FILL_TYPES = ["rect","rrect","parallel","regression","flattb","disjoint","pitchfork","schiff","mschiff","insidepf","circle","ellipse","triangle","sector","hs","tripattern","xabcd","cypher","gannbox","gannsqfixed","gannsquare","timecycles"];
+const EXT_TYPES = ["trend","infoline","rect"];
+let toolDefaults = store.get("toolDefaults", {});
+// New drawings start with the default style saved for that tool
+const origFinish = finishPending;
+finishPending = function(){ if (pending && toolDefaults[pending.type]){ const t = toolDefaults[pending.type]; pending.color = t.color || pending.color; pending.style = JSON.parse(JSON.stringify(t.style || {})); } origFinish(); };
+css.textContent += `
+  .dtabs { display:flex; gap:18px; border-bottom:1px solid var(--line); margin:-4px 0 14px; }
+  .dtabs button { background:none; border:0; color:var(--muted); font:inherit; font-size:14px; font-weight:600; padding:8px 0; cursor:pointer; border-bottom:2px solid transparent; }
+  .dtabs button.on { color:var(--text); border-bottom-color:var(--text); }
+  .dgrid { display:grid; grid-template-columns:120px 1fr; gap:12px 12px; align-items:center; }
+  .dgrid label.chk { display:flex; align-items:center; gap:8px; }
+  .dgrid .inl { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .dgrid input[type=color] { width:38px; height:32px; padding:2px; border-radius:6px; }
+  .dgrid select, .dgrid input[type=number], .dgrid input[type=date], .dgrid input[type=datetime-local] { font-size:14px; padding:6px 8px; }
+  .dgrid textarea { width:100%; min-height:70px; background:var(--bg); border:1px solid var(--line); color:var(--text); border-radius:6px; padding:8px; font:inherit; resize:vertical; }
+  .dfoot { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin-top:18px; padding-top:12px; border-top:1px solid var(--line); }
+  .dfoot select { max-width:100%; min-width:0; flex:1 1 180px; }
+  @media (max-width:760px){ .dgrid { grid-template-columns:96px 1fr; } .dtabs { gap:12px; overflow-x:auto; } }
+  .dvis { display:grid; grid-template-columns:repeat(4, 1fr); gap:8px; }
+`;
+const DASH_OPTS = [["solid","━━ plná"],["dash","╍╍ čárkovaná"],["dot","┈┈ tečkovaná"],["ldash","— — dlouhé čárky"]];
+function openDrawSettings(id){
+  const d = drawings.find(x => x.id === id); if (!d) return;
+  const before = JSON.stringify(d); let tab = "style", ok = false;
+  d.style = d.style || {};
+  const st = d.style, upd = () => { drawVer++; updateSelBar(); };
+  const intr = INTRADAY(interval);
+  const m = modal(TOOL[d.type] ? TOOL[d.type].name : "Kresba", (b, re) => {
+    const tabs = [["style","Styl"],["text","Text"],["coords","Souřadnice"],["vis","Viditelnost"]];
+    b.innerHTML = `<div class="dtabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? "on" : ""}">${l}</button>`).join("")}</div><div id="dbody"></div>
+      <div class="dfoot"><select id="dtpl" style="font-size:13px;padding:6px"><option value="">Šablona…</option><option value="save">Uložit jako výchozí pro „${esc(TOOL[d.type].name)}“</option>${toolDefaults[d.type] ? '<option value="apply">Použít výchozí</option><option value="clear">Zrušit výchozí</option>' : ""}<option value="reset">Obnovit původní vzhled</option></select>
+      <span style="flex:1"></span><button class="xbtn" id="dcancel">Zrušit</button><button class="primary" id="dok">OK</button></div>`;
+    b.querySelectorAll("[data-t]").forEach(x => x.onclick = () => { tab = x.dataset.t; re(); });
+    const body = b.querySelector("#dbody");
+    if (tab === "style"){
+      body.innerHTML = `<div class="dgrid">
+        <span>Čára</span><div class="inl"><input type="color" id="sc" value="${d.color}"><select id="sw">${[1,1.4,2,3,4].map(w => `<option value="${w}" ${(st.w || 1.4) == w ? "selected" : ""}>${w === 1.4 ? "1.5" : w} px</option>`).join("")}</select>
+          <select id="sd">${DASH_OPTS.map(([v, l]) => `<option value="${v}" ${(st.dash || "solid") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>
+        ${EXT_TYPES.includes(d.type) ? `<span>Prodloužení</span><div><select id="se">${[["none","Neprodlužovat"],["left","Doleva"],["right","Doprava"],["both","Na obě strany"]].map(([v, l]) => `<option value="${v}" ${(st.ext || "none") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>` : ""}
+        ${d.type === "rect" ? `<label class="chk"><input type="checkbox" id="sb" ${st.border !== false ? "checked" : ""}>Ohraničení</label><div></div>
+          <label class="chk"><input type="checkbox" id="sm" ${st.mid ? "checked" : ""}>Střední čára</label><div class="inl"><input type="color" id="smc" value="${st.midColor || d.color}"></div>` : ""}
+        ${FILL_TYPES.includes(d.type) ? `<label class="chk"><input type="checkbox" id="sbg" ${st.bg !== false ? "checked" : ""}>Pozadí</label>
+          <div class="inl"><input type="color" id="sbc" value="${st.bgColor || d.color}"><input type="range" id="sba" min="0" max="100" value="${Math.round((st.bgA != null ? st.bgA : 0.2) * 100)}" style="flex:1;min-width:120px"><span id="sbav">${Math.round((st.bgA != null ? st.bgA : 0.2) * 100)} %</span></div>` : ""}
+      </div>`;
+      const on = (id, ev, fn) => { const e = body.querySelector(id); if (e) e[ev] = fn; };
+      on("#sc", "oninput", e => { d.color = e.target.value; upd(); });
+      on("#sw", "onchange", e => { st.w = +e.target.value; upd(); });
+      on("#sd", "onchange", e => { st.dash = e.target.value; upd(); });
+      on("#se", "onchange", e => { st.ext = e.target.value; upd(); });
+      on("#sb", "onchange", e => { st.border = e.target.checked; upd(); });
+      on("#sm", "onchange", e => { st.mid = e.target.checked; upd(); });
+      on("#smc", "oninput", e => { st.midColor = e.target.value; upd(); });
+      on("#sbg", "onchange", e => { st.bg = e.target.checked; upd(); });
+      on("#sbc", "oninput", e => { st.bgColor = e.target.value; if (st.bgA == null) st.bgA = 0.2; upd(); });
+      on("#sba", "oninput", e => { st.bgA = e.target.value / 100; body.querySelector("#sbav").textContent = e.target.value + " %"; upd(); });
+    } else if (tab === "text"){
+      const isText = d.type === "text";
+      body.innerHTML = `<div class="dgrid">
+        <span>Text</span><textarea id="tt" placeholder="např. Silná podpora, Earnings gap…">${esc(isText ? d.text || "" : st.text || "")}</textarea>
+        <span>Písmo</span><div class="inl"><input type="color" id="tc" value="${st.tc || d.color}"><select id="tf">${[10,11,12,13,14,16,18,20,24,28].map(s => `<option ${(st.fs || (isText ? 14 : 13)) == s ? "selected" : ""}>${s}</option>`).join("")}</select><label class="chk"><input type="checkbox" id="tb" ${st.bold ? "checked" : ""}>Tučně</label></div>
+        ${isText ? "" : `<span>Umístění</span><div class="inl"><select id="tp"><option value="above" ${st.tpos !== "below" ? "selected" : ""}>Nad kresbou</option><option value="below" ${st.tpos === "below" ? "selected" : ""}>Pod kresbou</option></select>
+          <select id="ta">${[["center","Na střed"],["left","Vlevo"],["right","Vpravo"]].map(([v, l]) => `<option value="${v}" ${(st.talign || "center") === v ? "selected" : ""}>${l}</option>`).join("")}</select></div>`}
+      </div>`;
+      body.querySelector("#tt").oninput = e => { if (isText) d.text = e.target.value; else st.text = e.target.value; upd(); };
+      body.querySelector("#tc").oninput = e => { st.tc = e.target.value; if (isText) d.color = e.target.value; upd(); };
+      body.querySelector("#tf").onchange = e => { st.fs = +e.target.value; upd(); };
+      body.querySelector("#tb").onchange = e => { st.bold = e.target.checked; upd(); };
+      if (!isText){ body.querySelector("#tp").onchange = e => { st.tpos = e.target.value; upd(); }; body.querySelector("#ta").onchange = e => { st.talign = e.target.value; upd(); }; }
+    } else if (tab === "coords"){
+      const toLocal = t => { const dt = new Date(t * 1000); const z = n => String(n).padStart(2, "0");
+        return intr ? `${dt.getFullYear()}-${z(dt.getMonth() + 1)}-${z(dt.getDate())}T${z(dt.getHours())}:${z(dt.getMinutes())}` : dt.toISOString().slice(0, 10); };
+      body.innerHTML = `<div class="dgrid">${d.pts.map((p, k) => `<span>Bod ${k + 1}</span><div class="inl">
+          <input type="number" step="any" data-pp="${k}" value="${+p.p.toFixed(4)}" style="width:130px" title="Cena">
+          <input type="${intr ? "datetime-local" : "date"}" data-pt="${k}" value="${toLocal(p.t)}" title="Datum"></div>`).join("")}</div>
+        <p class="xnote">Cenu a datum každého bodu můžeš zadat přesně.${TOOL[d.type].n === 0 ? " (U kresby štětcem se posouvá celá kresba.)" : ""}</p>`;
+      body.querySelectorAll("[data-pp]").forEach(x => x.onchange = () => { const v = parseFloat(x.value); if (isFinite(v)){ if (TOOL[d.type].n === 0){ const dp = v - d.pts[+x.dataset.pp].p; d.pts.forEach(p => p.p += dp); } else d.pts[+x.dataset.pp].p = v; upd(); } });
+      body.querySelectorAll("[data-pt]").forEach(x => x.onchange = () => { const t = intr ? Date.parse(x.value) / 1000 : Date.parse(x.value + "T00:00:00Z") / 1000; if (isFinite(t)){ d.pts[+x.dataset.pt].t = t; upd(); } });
+    } else {
+      d.vis = d.vis || {};
+      body.innerHTML = `<p class="xnote" style="margin-top:0">Na kterých časových rámcích se má kresba zobrazovat:</p>
+        <div class="dvis">${TF.map(([v, l]) => `<label class="chk" style="display:flex;gap:6px;align-items:center"><input type="checkbox" data-v="${v}" ${d.vis[v] !== false ? "checked" : ""}>${l}</label>`).join("")}</div>
+        <div class="xrow" style="margin-top:12px"><button class="xbtn" id="vall">Všechny</button><button class="xbtn" id="vcur">Jen ${(TF.find(t => t[0] === interval) || [,""])[1]}</button><button class="xbtn" id="vhi">Jen D, W, M</button></div>`;
+      body.querySelectorAll("[data-v]").forEach(x => x.onchange = () => { d.vis[x.dataset.v] = x.checked; upd(); });
+      const setAll = f => { TF.forEach(([v]) => d.vis[v] = f(v)); upd(); re(); };
+      body.querySelector("#vall").onclick = () => setAll(() => true);
+      body.querySelector("#vcur").onclick = () => setAll(v => v === interval);
+      body.querySelector("#vhi").onclick = () => setAll(v => !INTRADAY(v));
+    }
+    b.querySelector("#dtpl").onchange = e => {
+      const v = e.target.value; e.target.value = "";
+      if (v === "save"){ toolDefaults[d.type] = { color: d.color, style: JSON.parse(JSON.stringify(st)) }; delete toolDefaults[d.type].style.text; store.set("toolDefaults", toolDefaults); toast(`Výchozí vzhled pro „${esc(TOOL[d.type].name)}“ uložen.`, 3000); re(); }
+      if (v === "apply" && toolDefaults[d.type]){ d.color = toolDefaults[d.type].color; d.style = Object.assign(JSON.parse(JSON.stringify(toolDefaults[d.type].style || {})), st.text ? { text: st.text } : {}); upd(); m.d.close(); openDrawSettings(id); }
+      if (v === "clear"){ delete toolDefaults[d.type]; store.set("toolDefaults", toolDefaults); re(); }
+      if (v === "reset"){ d.color = TOOL[d.type].color; d.style = st.text ? { text: st.text } : {}; upd(); m.d.close(); openDrawSettings(id); }
+    };
+    b.querySelector("#dcancel").onclick = () => m.d.close();
+    b.querySelector("#dok").onclick = () => { ok = true; m.d.close(); };
+  });
+  m.d.addEventListener("close", () => {
+    const i = drawings.findIndex(x => x.id === id);
+    if (!ok && i >= 0){ drawings[i] = JSON.parse(before); drawVer++; updateSelBar(); return; }
+    if (i >= 0 && JSON.stringify(drawings[i]) !== before) saveDrawings();
+  });
+}
+// ⚙ in the selected-drawing bar + double-click on a drawing
+const gear = el("button", { className:"btn", title:"Nastavení kresby (dvojklik na kresbu)" }, "⚙");
+$("selBar").insertBefore(gear, $("selDel"));
+gear.onclick = () => { if (selected != null) openDrawSettings(selected); };
+svgEl.addEventListener("dblclick", e => { const id = e.target.dataset && e.target.dataset.id; if (tool !== "cursor" || !id || id === "quick") return; const d = drawings.find(x => String(x.id) === id); if (d){ selectDrawing(d.id); openDrawSettings(d.id); } });
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();
