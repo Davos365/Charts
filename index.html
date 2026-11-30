@@ -160,6 +160,8 @@
   .card .px2 { font-size:20px; font-weight:600; margin-top:10px; }
   .card .px2 span { font-size:14px; }
   .card .when { color:var(--muted); font-size:12px; }
+  .card .mkt { display:flex; align-items:center; gap:6px; margin-top:2px; }
+  .card .mkt i { width:7px; height:7px; border-radius:50%; flex-shrink:0; }
   .card .sess { color:#9c7bff; }
   .card .vol { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; margin-top:12px; }
   .card .vol b { display:block; color:var(--text); font-weight:500; }
@@ -500,8 +502,27 @@ const IND = {
   obv:  { name:"OBV", desc:"On-balance volume", def:{}, color:"#4dd0e1",
           calc:b=>{ let o = 0; return [{ data:b.map((x,i)=>{ if (i>0){ if (x.close>b[i-1].close) o += x.volume||0; else if (x.close<b[i-1].close) o -= x.volume||0; } return o; }) }]; },
           label:()=>"OBV" },
+  rs:   { name:"Relativní síla vs SPY", desc:"Cena akcie ÷ SPY (100 = stav před 252 svíčkami). Roste = akcie bije trh, klesá = zaostává", def:{ ma:50, len:63 }, color:"#26a69a",
+          calc:(b,p)=>{ const m = rsRef(); if (!m) return [{ data:b.map(()=>null) }];
+            let last = null; const r = b.map(x => { const s = m.get(String(x.time)); if (s) last = s; return last ? x.close / last : null; });
+            // 100 = ratio 252 candles ago (≈ 1 year on the daily chart): above 100 = better than SPY since then
+            const fi = r.findIndex(v => v != null), base = fi < 0 ? 1 : r[Math.max(fi, r.length - 253)] || r[fi], data = r.map(v => v == null ? null : v / base * 100);
+            const parts = [{ data }];
+            if (p.ma > 0) parts.push({ data: smaN(data, p.ma), color:"#9aa1b2", dim:true });
+            if (p.len > 0) parts.push({ hidden:true, data: data.map((v, i) => v != null && data[i - p.len] != null ? (v / data[i - p.len] - 1) * 100 : null), suffix:` % vs SPY za ${p.len} sv.` });
+            return parts; },
+          label:p=>"Rel. síla vs SPY" },
+  vp:   { name:"Volume profile", desc:"Objem podle ceny ve viditelné části grafu, POC (nejvíc obchodů) a value area 70 %", overlay:true, def:{ rows:30, width:22 }, color:"#e0b84a",
+          label:p=>`Volume profile ${p.rows}` },
 };
-const PARAM_LABEL = { length:"Délka", mult:"Násobek", fast:"Rychlá", slow:"Pomalá", signal:"Signál", k:"%K", smooth:"Vyhlazení", d:"%D", ma:"Průměr (0 = vyp.)", pct:"v %", dash:"čárkovaně", avg:"Průměr za (svíček, 0 = vyp.)", lookback:"Hledat zpět (svíček)" };
+// Relative strength needs SPY on the same timeframe – loaded once (cached like any other chart)
+let rsBench = {}, rsAsked = {};
+function rsRef(){
+  const k = interval; if (rsBench[k]) return rsBench[k];
+  if (!rsAsked[k] || Date.now() - rsAsked[k] > 300e3){ rsAsked[k] = Date.now(); fetchBars("AMEX:SPY", k).then(b => { rsBench[k] = new Map(b.map(x => [String(x.time), x.close])); if (chart && inds.some(i => i.type === "rs" && !i.hidden)) drawChart(); }).catch(() => {}); }
+  return null;
+}
+const PARAM_LABEL = { length:"Délka", mult:"Násobek", fast:"Rychlá", slow:"Pomalá", signal:"Signál", k:"%K", smooth:"Vyhlazení", d:"%D", ma:"Průměr (0 = vyp.)", pct:"v %", dash:"čárkovaně", avg:"Průměr za (svíček, 0 = vyp.)", lookback:"Hledat zpět (svíček)", rows:"Počet řádků", width:"Šířka (% grafu)", len:"Výkon za (svíček)" };
 
 // Liquidity: swing highs/lows (pivot with `length` candles on each side). A level stays active until price
 // trades through it. If the candle that touches it closes back on the other side, it is a "sweep"
@@ -551,6 +572,7 @@ const DISK_TTL = 6 * 3600e3;
 const dbp = new Promise(res => {
   try { const r = indexedDB.open("mujgraf", 1); r.onupgradeneeded = () => r.result.createObjectStore("bars"); r.onsuccess = () => res(r.result); r.onerror = () => res(null); }
   catch { res(null); }
+  setTimeout(() => res(null), 2000); // a blocked/hanging database must never stop the chart from loading (works without the cache)
 });
 async function diskGet(k){ const d = await dbp; if (!d) return null;
   return new Promise(res => { try { const q = d.transaction("bars").objectStore("bars").get(k); q.onsuccess = () => res(q.result || null); q.onerror = () => res(null); } catch { res(null); } }); }
@@ -720,11 +742,12 @@ function drawChart(){
   mainSeries.setData(mainData());
 
   legendSeries = [];
-  liqData = null; liqMarkers = null;
+  liqData = null; liqMarkers = null; vpInd = null;
   let pane = 0;
   for (const ind of inds){
     const def = IND[ind.type]; if (!def) continue;
     if (ind.hidden){ legendSeries.push({ ind, label: def.label(paramsOf(ind)), series: [], vals: [], off: true, pane: 0 }); continue; }
+    if (ind.type === "vp"){ vpInd = ind; legendSeries.push({ ind, label: def.label(paramsOf(ind)), series: [], vals: [], pane: 0 }); continue; }
     if (ind.type === "liq"){
       const p = paramsOf(ind);
       liqData = { ...liquidity(bars, p), color: ind.color || def.color };
@@ -1131,6 +1154,36 @@ HOOKS.overlay.push((W, H) => {
   if (y == null || x == null || y < 0 || y > H || x > W) return "";
   const c = chartType === "line" || chartType === "area" ? "#3d7bfd" : b.close >= b.open ? UP : DN;
   return `<line x1="${Math.max(0, x)}" y1="${y}" x2="${W}" y2="${y}" stroke="${c}" stroke-width="1" stroke-dasharray="1 3"/>`;
+});
+// Volume profile of the visible candles: horizontal bars at the right edge (green = up candles, red = down),
+// value area (70 % of volume) stronger, POC = price with the most volume
+let vpInd = null;
+HOOKS.overlay.push((W, H) => {
+  if (!vpInd || !bars.length || !chart) return "";
+  const r = chart.timeScale().getVisibleLogicalRange(); if (!r) return "";
+  const a = Math.max(0, Math.floor(r.from)), z = Math.min(bars.length - 1, Math.ceil(r.to)); if (z - a < 2) return "";
+  const p = paramsOf(vpInd); let lo = Infinity, hi = -Infinity;
+  for (let i = a; i <= z; i++){ lo = Math.min(lo, bars[i].low); hi = Math.max(hi, bars[i].high); }
+  const n = Math.max(5, Math.min(120, p.rows | 0)), step = (hi - lo) / n || 1, up = Array(n).fill(0), dn = Array(n).fill(0);
+  for (let i = a; i <= z; i++){
+    const b = bars[i], v = b.volume || 0; if (!v) continue;
+    const r0 = Math.max(0, Math.min(n - 1, Math.floor((b.low - lo) / step))), r1 = Math.max(0, Math.min(n - 1, Math.floor((b.high - lo) / step))), share = v / (r1 - r0 + 1);
+    for (let k = r0; k <= r1; k++) (b.close >= b.open ? up : dn)[k] += share;
+  }
+  const tot = up.map((u, k) => u + dn[k]), max = Math.max(...tot); if (!max) return "";
+  const poc = tot.indexOf(max), all = tot.reduce((s, x) => s + x, 0), va = new Set([poc]);
+  let sum = max, l = poc - 1, h = poc + 1;
+  while (sum < all * 0.7 && (l >= 0 || h < n)){ const vl = l >= 0 ? tot[l] : -1, vh = h < n ? tot[h] : -1; if (vh >= vl){ va.add(h); sum += vh; h++; } else { va.add(l); sum += vl; l--; } }
+  const maxW = W * Math.max(5, Math.min(60, p.width)) / 100; let s = "";
+  for (let k = 0; k < n; k++){
+    if (!tot[k]) continue;
+    const y1 = Y(lo + (k + 1) * step), y2 = Y(lo + k * step); if (y1 == null || y2 == null) continue;
+    const yy = Math.min(y1, y2) + 0.5, hh = Math.max(1, Math.abs(y2 - y1) - 1), wu = up[k] / max * maxW, wd = dn[k] / max * maxW, op = va.has(k) ? .5 : .2;
+    s += `<rect x="${W - wu - wd}" y="${yy}" width="${wu}" height="${hh}" fill="${UP}" fill-opacity="${op}"/><rect x="${W - wd}" y="${yy}" width="${wd}" height="${hh}" fill="${DN}" fill-opacity="${op}"/>`;
+  }
+  const pp = lo + (poc + 0.5) * step, yp = Y(pp);
+  if (yp != null) s += `<line x1="${W - maxW * 1.15}" y1="${yp}" x2="${W}" y2="${yp}" stroke="${vpInd.color || IND.vp.color}" stroke-width="1.2"/><text x="${W - maxW * 1.15}" y="${yp - 4}" fill="${vpInd.color || IND.vp.color}" font-size="10" font-family="system-ui,sans-serif">POC ${fmt(pp)}</text>`;
+  return s;
 });
 function toXY(pt){ return [X(tToIdx(pt.t)), Y(pt.p)]; }
 function fromXY(x, y){
@@ -1739,6 +1792,38 @@ function extSession(q){
   return s && q[s + "market_close"] != null ? s : null;
 }
 
+// US market status in our local time: pre-market 4:00–9:30, regular 9:30–16:00, post-market 16:00–20:00 (New York)
+const US_EX = /^(NASDAQ|NYSE|AMEX|ARCA|NYSEARCA|BATS|CBOE)$/;
+function nyNow(){
+  const o = {}; new Intl.DateTimeFormat("en-US", { timeZone:"America/New_York", hour12:false, weekday:"short", hour:"2-digit", minute:"2-digit" }).formatToParts(new Date()).forEach(p => o[p.type] = p.value);
+  return { dow: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(o.weekday), min: (+o.hour % 24) * 60 + +o.minute };
+}
+// Local clock time of hh:mm New York time, `days` days from today
+function nyAt(min, days){ const n = nyNow(), d = new Date(Date.now() + ((min - n.min) + days * 1440) * 60e3);
+  const t = d.toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
+  if (!days) return "v " + t;
+  const ld = Math.round((new Date(d).setHours(0,0,0,0) - new Date().setHours(0,0,0,0)) / 864e5); // days in OUR calendar
+  if (ld === 0) return "v " + t;
+  if (ld === 1) return "zítra v " + t;
+  return ["v neděli","v pondělí","v úterý","ve středu","ve čtvrtek","v pátek","v sobotu"][d.getDay()] + " v " + t; }
+function mktStatus(q){
+  const [ex] = symOf(current); if (!US_EX.test(ex)) return "";
+  const { dow, min } = nyNow(), wk = dow >= 1 && dow <= 5, cs = q.current_session;
+  const PRE = 240, OPEN = 570, CLOSE = 960, POST = 1200;
+  let dot = "#7d8496", txt;
+  // A weekday in regular hours that the (15 min delayed) feed still reports as out of session = exchange holiday
+  const holiday = wk && min >= OPEN + 20 && min < CLOSE && cs === "out_of_session";
+  if (wk && !holiday && min >= OPEN && min < CLOSE){ dot = UP; txt = `Burza otevřená · zavírá ${nyAt(CLOSE, 0)}`; }
+  else if (wk && !holiday && min >= PRE && min < OPEN){ dot = "#e0b84a"; txt = `☀ Pre-market · burza otevře ${nyAt(OPEN, 0)}`; }
+  else if (wk && !holiday && min >= CLOSE && min < POST){ dot = "#9c7bff"; txt = `☾ Post-market · do ${nyAt(POST, 0)}`; }
+  else {
+    // next weekday pre-market
+    let days = wk && min < PRE ? 0 : 1, d = (dow + days) % 7;
+    while (d === 0 || d === 6){ days++; d = (d + 1) % 7; }
+    txt = `Zavřeno${holiday ? " (svátek)" : ""} · pre-market začne ${nyAt(PRE, days)}`;
+  }
+  return `<div class="when mkt"><i style="background:${dot}"></i>${txt}</div>`;
+}
 function renderInfo(){
   renderMobile();
   const box = $("info");
@@ -1759,6 +1844,7 @@ function renderInfo(){
     <div class="px">${fmtP(q, q.close)}<small>${esc(q.currency || "")}</small>
       <span class="${cls(q.change)}">${sign(q.change_abs)} ${sign(q.change)}%</span></div>
     <div class="when">${s ? "Při zavření" : "Obchodní seance"}${delayed}</div>
+    ${mktStatus(q)}
     ${ext}
     ${HOOKS.infoExtra.map(f => f(q) || "").join("")}
     <div class="vol"><span>Objem<b>${vol(q.volume)}</b></span><span style="text-align:right">Prům. objem (30D)<b>${vol(q.average_volume_30d_calc)}</b></span></div>

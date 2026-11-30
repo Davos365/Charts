@@ -789,7 +789,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 let ghToken = store.get("ghtoken", ""), gistId = store.get("gistid", ""), localStamp = store.get("syncStamp", 0), pushTimer = null, applying = false, lastPull = 0, syncStatus = "";
 const origSet = store.set;
@@ -844,7 +844,34 @@ function openSync(){
       </ol>
       <div class="xrow"><input id="gt" type="password" placeholder="ghp_…" value="${esc(ghToken)}" style="flex:1;min-width:0" autocomplete="off"><button class="primary" id="gs">Uložit a synchronizovat</button></div>
       ${ghToken ? `<div class="xrow"><button class="xbtn" id="gn">Synchronizovat teď</button><button class="xbtn danger" id="go">Odpojit</button><span class="xnote">${esc(syncStatus || (gistId ? "Připojeno" : ""))}</span></div>` : ""}
-      <p class="xnote">Při změně na obou zařízeních zároveň vyhraje ta novější. Token je uložený jen v tomto zařízení.</p>`;
+      <p class="xnote">Ukládá se automaticky pár sekund po každé změně a při přepnutí do jiné aplikace. Při změně na obou zařízeních zároveň vyhraje ta novější. Token je uložený jen v tomto zařízení.</p>
+      <h4 style="margin:16px 0 6px">Zálohy</h4>
+      <div class="xrow"><button class="xbtn" id="bkDown">⬇ Stáhnout zálohu do souboru</button><button class="xbtn" id="bkUp">⬆ Obnovit ze souboru</button>${ghToken && gistId ? `<button class="xbtn" id="bkHist">🕘 Obnovit starší verzi z GitHubu</button>` : ""}<input type="file" id="bkFile" accept=".json,application/json" hidden></div>
+      <div id="bkList"></div>
+      <p class="xnote">Záloha obsahuje seznamy, kresby, indikátory, portfolia, poznámky a nastavení (bez klíčů a tokenů). GitHub si pamatuje každou uloženou verzi, takže se můžeš vrátit i o několik dní zpět.</p>`;
+    b.querySelector("#bkDown").onclick = () => {
+      const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(snapshot(), null, 1)], { type:"application/json" })), download: "charts-zaloha-" + new Date().toISOString().slice(0, 10) + ".json" });
+      document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    };
+    b.querySelector("#bkUp").onclick = () => b.querySelector("#bkFile").click();
+    b.querySelector("#bkFile").onchange = async e => {
+      const f = e.target.files[0]; if (!f) return;
+      try { const s = JSON.parse(await f.text()); if (!s || !s.data) throw 0; await restoreSnap(s.data, "soubor " + f.name); }
+      catch { toast("Soubor není záloha z Charts.", 4000); }
+    };
+    const bh = b.querySelector("#bkHist"); if (bh) bh.onclick = async () => {
+      const box = b.querySelector("#bkList"); box.innerHTML = `<p class="xnote">Načítám historii…</p>`;
+      try {
+        const r = await gh(`/gists/${gistId}/commits?per_page=60`); if (!r.ok) throw new Error(r.status);
+        const list = await r.json();
+        box.innerHTML = `<div style="max-height:240px;overflow:auto"><table class="xt"><tbody>${list.map((c, i) => `<tr class="click" data-v="${esc(c.version)}"><td>${new Date(c.committed_at).toLocaleString("cs-CZ", { weekday:"short", day:"numeric", month:"numeric", hour:"2-digit", minute:"2-digit" })}${i === 0 ? " <small style='color:var(--muted)'>(aktuální)</small>" : ""}</td><td style="color:var(--muted)">${c.change_status ? "+" + c.change_status.additions + " / −" + c.change_status.deletions + " řádků" : ""}</td><td><span class="xbtn" style="padding:2px 8px">Obnovit</span></td></tr>`).join("")}</tbody></table></div>`;
+        box.querySelectorAll("tr[data-v]").forEach(tr => tr.onclick = async () => {
+          const g = await (await gh(`/gists/${gistId}/${tr.dataset.v}`)).json(), f = g.files && g.files["muj-graf.json"]; if (!f) return toast("Tahle verze neobsahuje data.");
+          const content = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
+          await restoreSnap(JSON.parse(content).data, "verze z " + tr.cells[0].textContent);
+        });
+      } catch (e) { box.innerHTML = `<p class="xnote">Historii se nepodařilo načíst (${esc(e.message)}).</p>`; }
+    };
     b.querySelector("#gs").onclick = async () => { ghToken = b.querySelector("#gt").value.trim(); origSet("ghtoken", ghToken); if (!ghToken) return re();
       syncStatus = "Připojuji…"; re();
       try { const r = await gh("/user"); if (!r.ok) throw new Error(r.status === 401 ? "neplatný token" : r.status); await pull(true); if (!syncStatus.startsWith("Chyba")) syncStatus = syncStatus || "Připojeno"; }
@@ -853,7 +880,27 @@ function openSync(){
     const o = b.querySelector("#go"); if (o) o.onclick = () => { ghToken = ""; gistId = ""; origSet("ghtoken", ""); origSet("gistid", ""); syncStatus = ""; re(); };
   });
 }
-topBtn("sync", "", "Synchronizace mezi zařízeními", openSync);
+// Restore a backup (file or older Gist version): replaces synced data, becomes the newest version, reload
+async function restoreSnap(data, what){
+  if (!confirm(`Obnovit zálohu (${what})?\n\nAktuální seznamy, kresby, portfolia a nastavení v tomto zařízení se nahradí.`)) return;
+  applying = true;
+  for (let i = localStorage.length - 1; i >= 0; i--){ const k = localStorage.key(i); if (k.startsWith("draw:") && !(k in data)) localStorage.removeItem(k); }
+  Object.entries(data).forEach(([k, v]) => { if (isSynced(k)) origSet(k, v); });
+  localStamp = Date.now(); origSet("syncStamp", localStamp); applying = false;
+  if (ghToken) await push();
+  location.reload();
+}
+// Don't lose the last change when the app goes to the background (phone)
+document.addEventListener("visibilitychange", () => { if (document.hidden && pushTimer){ clearTimeout(pushTimer); pushTimer = null; push(); } });
+const syncBtn = topBtn("sync", "", "Synchronizace mezi zařízeními", openSync);
+syncBtn.style.position = "relative";
+const syncDot = el("i", {}); syncDot.style.cssText = "position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;";
+syncBtn.appendChild(syncDot);
+setInterval(() => {
+  const err = syncStatus.startsWith("Chyba");
+  syncDot.style.background = !ghToken ? "transparent" : err ? DN : UP;
+  syncBtn.title = "Synchronizace mezi zařízeními" + (ghToken ? " – " + (syncStatus || "připojeno") : " – nenastaveno");
+}, 3000);
 // Also from the settings dialog
 $("setDlg").querySelector(".body").insertAdjacentHTML("beforeend", `<h4 style="margin-top:16px">Synchronizace</h4><p style="margin:0"><button class="xbtn" id="openSync">Nastavit synchronizaci mezi zařízeními</button></p>`);
 $("openSync").onclick = () => { $("setDlg").close(); openSync(); };
@@ -1294,6 +1341,102 @@ const origSelect = select; select = function(...a){ if (rp.on || rp.picking) rpE
 topBtn("replay", "Replay", "Přehrát graf svíčku po svíčce", () => rp.on ? rpExit() : rpStart());
 HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.replay) + "<small>Replay</small>", false, () => { closeSheet(); rp.on ? rpExit() : rpStart(); }));
 loadFund();
+
+// =====================================================================
+// 18) NOTES & TARGET PRICES – thesis per stock, buy/sell targets as lines + notification
+// =====================================================================
+let notes = store.get("notes", {});
+css.textContent += `
+  .xnotes { margin-top:8px; background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:7px 9px; font-size:12px; }
+  .xnotes .tg { display:inline-block; margin:0 10px 3px 0; font-weight:600; }
+  .xnotes .nt { white-space:pre-wrap; color:var(--text); margin:3px 0 5px; max-height:120px; overflow:auto; line-height:1.4; }
+  .xnotes a { color:var(--accent); text-decoration:none; }
+  .ebars { display:block; width:100%; height:86px; margin:4px 0 2px; }
+`;
+HOOKS.extraTickers.push(() => Object.keys(notes).filter(s => notes[s].buy || notes[s].sell));
+HOOKS.infoExtra.push(q => {
+  const n = notes[current] || {}, px = q && q.close, dist = v => px ? ` <small style="font-weight:400;color:var(--muted)">(${sign((v / px - 1) * 100)} %)</small>` : "";
+  if (!n.t && !n.buy && !n.sell) return `<div class="xnotes"><a href="#" data-note-edit>📝 Přidat poznámku / cílovou cenu</a></div>`;
+  return `<div class="xnotes">${n.buy ? `<span class="tg up">🎯 Koupit ≤ ${fmt(n.buy)}${dist(n.buy)}</span>` : ""}${n.sell ? `<span class="tg dn">🏁 Prodat ≥ ${fmt(n.sell)}${dist(n.sell)}</span>` : ""}
+    ${n.t ? `<div class="nt">${esc(n.t)}</div>` : ""}<a href="#" data-note-edit>✏️ Upravit poznámku</a>${n.at ? ` <small style="color:var(--muted)">· ${new Date(n.at).toLocaleDateString("cs-CZ")}</small>` : ""}</div>`;
+});
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-note-edit]")){ e.preventDefault(); openNotes(current); } });
+function openNotes(sym){
+  const n = notes[sym] || {};
+  modal("Poznámka – " + symOf(sym)[1], (b, re, d) => {
+    b.innerHTML = `<p class="xnote" style="margin-top:0">Proč ji držíš / chceš koupit, co musí platit, kdy prodat…</p>
+      <textarea id="nT" rows="7" style="width:100%;box-sizing:border-box;resize:vertical;font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px">${esc(n.t || "")}</textarea>
+      <div class="xrow" style="margin-top:10px"><label>🎯 Koupit při ceně ≤ <input id="nB" type="number" step="any" value="${n.buy || ""}" style="width:110px"></label>
+        <label>🏁 Prodat při ceně ≥ <input id="nS" type="number" step="any" value="${n.sell || ""}" style="width:110px"></label></div>
+      <p class="xnote">Cílové ceny se ukážou v grafu jako čáry a když na ně cena dojde, přijde upozornění (jednou denně, u otevřené aplikace). Aktuální cena: <b>${fmt((quotes[sym] || {}).close)}</b></p>
+      <div class="xrow"><button class="primary" id="nOk">Uložit</button>${notes[sym] ? `<button class="xbtn danger" id="nDel">Smazat</button>` : ""}</div>`;
+    b.querySelector("#nOk").onclick = () => {
+      const t = b.querySelector("#nT").value.trim(), buy = +b.querySelector("#nB").value || null, sell = +b.querySelector("#nS").value || null;
+      if (t || buy || sell) notes[sym] = { t, buy, sell, at: Date.now() }; else delete notes[sym];
+      store.set("notes", notes); d.close(); renderInfo(); drawVer++; loadQuotes();
+    };
+    const del = b.querySelector("#nDel"); if (del) del.onclick = () => { delete notes[sym]; store.set("notes", notes); d.close(); renderInfo(); drawVer++; };
+  });
+}
+HOOKS.overlay.push((W, H) => {
+  const n = notes[current]; if (!n) return "";
+  let s = "";
+  [[n.buy, UP, "🎯 Koupit"], [n.sell, DN, "🏁 Prodat"]].forEach(([v, c, l]) => {
+    if (!v) return; const y = Y(v); if (y == null || y < 0 || y > H) return;
+    s += `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${c}" stroke-opacity=".8" stroke-width="1" stroke-dasharray="6 4"/>
+      <text x="${W / 2}" y="${y - 4}" fill="${c}" font-size="11" text-anchor="middle" font-family="system-ui,sans-serif">${l} ${fmt(v)}</text>`;
+  });
+  return s;
+});
+HOOKS.afterQuotes.push(() => {
+  const told = store.get("noteTold", {}), today = new Date().toDateString(); let ch = false;
+  for (const [s, n] of Object.entries(notes)){
+    const q = quotes[s]; if (!q || q.close == null) continue;
+    const es = extSession(q), px = es ? q[es + "market_close"] : q.close;
+    [["buy", n.buy && px <= n.buy, `je na tvé nákupní ceně: ${fmt(px)} ≤ ${fmt(n.buy)}`], ["sell", n.sell && px >= n.sell, `dosáhla prodejního cíle: ${fmt(px)} ≥ ${fmt(n.sell)}`]].forEach(([k, hit, msg]) => {
+      if (!hit || told[s + k] === today) return;
+      told[s + k] = today; ch = true; notify(`🎯 ${symOf(s)[1]} ${msg}`, n.t ? n.t.slice(0, 120) : "");
+    });
+  }
+  if (ch) origSet("noteTold", told);
+});
+
+// =====================================================================
+// 19) EARNINGS HISTORY – EPS & revenue actual vs. estimate, last 8 quarters (TradingView)
+// =====================================================================
+const earnHist = {};
+async function loadEarnHist(sym){
+  if (earnHist[sym] && (earnHist[sym].busy || Date.now() - earnHist[sym].at < 6 * 3600e3)) return;
+  earnHist[sym] = { busy: true, at: Date.now() };
+  try {
+    const j = await (await fetch(`https://scanner.tradingview.com/symbol?symbol=${encodeURIComponent(sym)}&fields=earnings_fq_h,revenues_fq_h&no_404=true`)).json();
+    earnHist[sym] = { at: Date.now(), e: j.earnings_fq_h || [], r: j.revenues_fq_h || [] };
+  } catch { earnHist[sym] = { at: Date.now() - 5.5 * 3600e3, e: [], r: [] }; }
+  if (sym === current) renderInfo();
+}
+const surp = (a, e) => a != null && e ? (a - e) / Math.abs(e) * 100 : null;
+HOOKS.infoExtra.push(() => {
+  const h = earnHist[current]; if (!h || !h.e){ loadEarnHist(current); return ""; }
+  const rep = h.e.filter(x => x.IsReported && x.Actual != null).slice(-8); if (!rep.length) return "";
+  const rev = Object.fromEntries((h.r || []).map(x => [x.FiscalPeriod, x])), next = h.e.find(x => !x.IsReported), nextR = next && rev[next.FiscalPeriod];
+  const beats = rep.filter(x => x.Estimate != null && x.Actual >= x.Estimate).length;
+  // small bar chart: estimate = outline, actual = filled (green beat / red miss)
+  const vals = rep.flatMap(x => [x.Actual, x.Estimate || 0]), mx = Math.max(0, ...vals), mn = Math.min(0, ...vals), span = mx - mn || 1;
+  const W = 300, H = 70, cw = W / rep.length, y = v => 6 + (mx - v) / span * (H - 12);
+  let svg = `<line x1="0" y1="${y(0)}" x2="${W}" y2="${y(0)}" stroke="#2c3242"/>`;
+  rep.forEach((x, i) => { const cx = i * cw + cw * 0.2, w = cw * 0.6, beat = x.Estimate == null || x.Actual >= x.Estimate;
+    if (x.Estimate != null) svg += `<rect x="${cx}" y="${Math.min(y(x.Estimate), y(0))}" width="${w}" height="${Math.max(1, Math.abs(y(x.Estimate) - y(0)))}" fill="none" stroke="#7d8496" stroke-dasharray="2 2"/>`;
+    svg += `<rect x="${cx + w * 0.2}" y="${Math.min(y(x.Actual), y(0))}" width="${w * 0.6}" height="${Math.max(1, Math.abs(y(x.Actual) - y(0)))}" fill="${beat ? UP : DN}" fill-opacity=".85"/>
+      <text x="${cx + w / 2}" y="${H + 12}" fill="#7d8496" font-size="9" text-anchor="middle">${esc(x.FiscalPeriod.slice(2).replace("-", " "))}</text>`; });
+  return `<details class="fbox" data-fb="e" ${openState.e ? "open" : ""}><summary>Výsledky – historie <small style="font-weight:400;color:var(--muted)">· překonal odhad ${beats}× z ${rep.length}</small></summary>
+    <svg class="ebars" viewBox="0 0 ${W} ${H + 16}" preserveAspectRatio="none">${svg}</svg>
+    <table class="xt" style="font-size:11.5px"><thead><tr><th>Q</th><th>EPS / odhad</th><th>Překv.</th><th>Tržby</th><th>Překv.</th></tr></thead><tbody>
+    ${rep.slice().reverse().map(x => { const r = rev[x.FiscalPeriod] || {}, se = surp(x.Actual, x.Estimate), sr = surp(r.Actual, r.Estimate);
+      return `<tr><td>${esc(x.FiscalPeriod)}</td><td>${fmt(x.Actual)} / ${x.Estimate != null ? fmt(x.Estimate) : "–"}</td><td class="${cls(se)}">${se != null ? sign(se) + " %" : "–"}</td><td>${r.Actual != null ? bigNum(r.Actual) : "–"}</td><td class="${cls(sr)}">${sr != null ? sign(sr) + " %" : "–"}</td></tr>`; }).join("")}
+    </tbody></table>
+    ${next ? `<p class="xnote" style="margin:6px 0 0">Příští (${esc(next.FiscalPeriod)}): odhad EPS <b>${fmt(next.Estimate)}</b>${nextR && nextR.Estimate ? ` · tržby <b>${bigNum(nextR.Estimate)}</b>` : ""}${rep.length && next.Estimate != null ? ` <small>(${sign(surp(next.Estimate, rep[rep.length - 1].Actual))} % vs. minulé Q)</small>` : ""}</p>` : ""}
+  </details>`;
+});
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();
