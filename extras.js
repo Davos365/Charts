@@ -204,8 +204,9 @@ async function importFiles(files){
   const XLSX = await loadXlsx();
   const report = [];
   for (const f of files){
-    const wb = XLSX.read(await f.arrayBuffer(), { type:"array", sheets:["Portfolio", "Portfolio History"] });
-    const ws = wb.Sheets["Portfolio"]; if (!ws){ report.push(`${f.name}: chybí list „Portfolio“`); continue; }
+    const wb = XLSX.read(await f.arrayBuffer(), { type:"array", sheets:["Portfolio", "Portfolio History", "Teze"] });
+    if (wb.Sheets["Teze"]) { try { report.push(`${f.name}: ${await importTeze(wb.Sheets["Teze"], XLSX)}`); } catch (e) { report.push(`${f.name}: teze se nepodařilo načíst (${e.message || e})`); } }
+    const ws = wb.Sheets["Portfolio"]; if (!ws){ if (!wb.Sheets["Teze"]) report.push(`${f.name}: chybí list „Portfolio“`); continue; }
     const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
     const hi = rows.findIndex(r => r && r.some(c => String(c).trim().toUpperCase() === "TICKER") && r.some(c => String(c).trim().toUpperCase() === "SHARES"));
     if (hi < 0){ report.push(`${f.name}: nenašel jsem tabulku s pozicemi`); continue; }
@@ -1353,7 +1354,7 @@ css.textContent += `
   .xnotes a { color:var(--accent); text-decoration:none; }
   .ebars { display:block; width:100%; height:86px; margin:4px 0 2px; }
 `;
-HOOKS.extraTickers.push(() => Object.keys(notes).filter(s => notes[s].buy || notes[s].sell));
+HOOKS.extraTickers.push(() => Object.keys(notes).filter(s => notes[s].buy || notes[s].sell || notes[s].tz));
 HOOKS.infoExtra.push(q => {
   const n = notes[current] || {}, px = q && q.close, dist = v => px ? ` <small style="font-weight:400;color:var(--muted)">(${sign((v / px - 1) * 100)} %)</small>` : "";
   if (!n.t && !n.buy && !n.sell) return `<div class="xnotes"><a href="#" data-note-edit>📝 Přidat poznámku / cílovou cenu</a></div>`;
@@ -1372,10 +1373,11 @@ function openNotes(sym){
       <div class="xrow"><button class="primary" id="nOk">Uložit</button>${notes[sym] ? `<button class="xbtn danger" id="nDel">Smazat</button>` : ""}</div>`;
     b.querySelector("#nOk").onclick = () => {
       const t = b.querySelector("#nT").value.trim(), buy = +b.querySelector("#nB").value || null, sell = +b.querySelector("#nS").value || null;
-      if (t || buy || sell) notes[sym] = { t, buy, sell, at: Date.now() }; else delete notes[sym];
+      const keep = notes[sym] && notes[sym].tz ? { tz: notes[sym].tz, tzAt: notes[sym].tzAt } : null; // imported thesis stays
+      if (t || buy || sell) notes[sym] = { ...keep, t, buy, sell, at: Date.now() }; else if (keep) notes[sym] = keep; else delete notes[sym];
       store.set("notes", notes); d.close(); renderInfo(); drawVer++; loadQuotes();
     };
-    const del = b.querySelector("#nDel"); if (del) del.onclick = () => { delete notes[sym]; store.set("notes", notes); d.close(); renderInfo(); drawVer++; };
+    const del = b.querySelector("#nDel"); if (del) del.onclick = () => { if (notes[sym].tz) notes[sym] = { tz: notes[sym].tz, tzAt: notes[sym].tzAt }; else delete notes[sym]; store.set("notes", notes); d.close(); renderInfo(); drawVer++; };
   });
 }
 HOOKS.overlay.push((W, H) => {
@@ -1396,6 +1398,108 @@ HOOKS.afterQuotes.push(() => {
     [["buy", n.buy && px <= n.buy, `je na tvé nákupní ceně: ${fmt(px)} ≤ ${fmt(n.buy)}`], ["sell", n.sell && px >= n.sell, `dosáhla prodejního cíle: ${fmt(px)} ≥ ${fmt(n.sell)}`]].forEach(([k, hit, msg]) => {
       if (!hit || told[s + k] === today) return;
       told[s + k] = today; ch = true; notify(`🎯 ${symOf(s)[1]} ${msg}`, n.t ? n.t.slice(0, 120) : "");
+    });
+  }
+  if (ch) origSet("noteTold", told);
+});
+
+// ---- Theses from the Stocktracker sheet "Teze" (imported with the .xlsx; kept separate from your own note) ----
+const TZ = { "Ticker":"ticker", "Firma":"name", "Portfolio":"pf", "Sentiment":"sent", "Stav teze":"stav", "Teze":"teze", "Bull scénář":"bullTxt", "Bear scénář":"bearTxt",
+  "Co sledovat":"watch", "Poslední hodnocení":"last", "Datum hodnocení":"lastAt", "Výsledky (kvartál)":"eq", "Datum výsledků":"eqAt", "Verdikt výsledků":"verdict",
+  "Co se změnilo":"changes", "Report":"report", "Férová cena (base)":"fair", "Bear hodnota":"fbear", "Bull hodnota":"fbull", "Ocenění k datu":"valAt",
+  "Jak spočteno":"how", "Měna (auto)":"cur", "Témata (rizika)":"themes", "Ohrožení násobku":"risk", "Klíčové ukazatele (verdikt)":"kpi", "Hloubková teze":"deep" };
+const tzNum = v => { if (v == null || v === "") return null; const n = typeof v === "number" ? v : parseFloat(String(v).replace(/\s/g, "").replace(",", ".")); return isFinite(n) && n > 0 ? n : null; };
+const tzDate = v => typeof v === "number" ? new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10) : v ? String(v).trim() : "";
+async function importTeze(ws, XLSX){
+  const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
+  const hi = rows.findIndex(r => r && r.some(c => String(c).trim() === "Ticker") && r.some(c => String(c).trim() === "Teze"));
+  if (hi < 0) return "list „Teze“ nemá očekávané sloupce";
+  const H = rows[hi].map(c => String(c || "").trim()), items = [];
+  for (let i = hi + 1; i < rows.length; i++){
+    const r = rows[i]; if (!r) continue; const o = {};
+    H.forEach((h, j) => { const k = TZ[h]; if (k && r[j] != null && String(r[j]).trim() !== "") o[k] = r[j]; });
+    if (!o.ticker) continue;
+    ["fair", "fbear", "fbull"].forEach(k => o[k] = tzNum(o[k]));
+    ["lastAt", "eqAt", "valAt"].forEach(k => o[k] = tzDate(o[k]));
+    ["name","pf","sent","stav","teze","bullTxt","bearTxt","watch","last","eq","verdict","changes","report","how","cur","themes","risk","kpi","deep"].forEach(k => { if (o[k] != null) o[k] = String(o[k]).trim(); });
+    items.push(o);
+  }
+  const map = await resolveTickers(items.map(o => ({ ticker: String(o.ticker), cur: o.cur || "" })));
+  let ok = 0; const miss = [];
+  items.forEach(o => { const s = map[String(o.ticker)]; if (!s){ miss.push(o.ticker); return; }
+    const n = notes[s] || {}; delete o.ticker; notes[s] = { ...n, tz: o, tzAt: Date.now() }; ok++; });
+  store.set("notes", notes); drawVer++; renderInfo();
+  return `načteno ${ok} ${ok === 1 ? "teze" : ok >= 2 && ok <= 4 ? "teze" : "tezí"}${miss.length ? ` (nenašel jsem: ${miss.join(", ")})` : ""}`;
+}
+css.textContent += `
+  .tzh { display:flex; flex-wrap:wrap; gap:6px; align-items:center; margin-bottom:6px; }
+  .tzb { font-size:11px; padding:1px 7px; border-radius:999px; border:1px solid var(--line); }
+  .tzb.up { border-color:#26a69a88; } .tzb.dn { border-color:#ef535088; }
+  .tzt { font-size:12px; line-height:1.45; margin:4px 0; color:var(--text); }
+  .tzt small, .tzm { color:var(--muted); font-size:11.5px; }
+  .tzv { position:relative; height:6px; background:linear-gradient(90deg, #ef535055, #e0b84a55 50%, #26a69a55); border-radius:3px; margin:16px 30px 18px; }
+  .tzv i { position:absolute; top:-4px; width:2px; height:14px; background:var(--text); }
+  .tzv span { position:absolute; top:9px; font-size:10px; color:var(--muted); transform:translateX(-50%); white-space:nowrap; }
+  .tzv span.p { top:-15px; color:var(--text); font-weight:600; }
+  .tzdoc h4 { margin:14px 0 4px; font-size:13px; } .tzdoc p, .tzdoc li { font-size:13px; line-height:1.5; } .tzdoc ul { padding-left:18px; margin:4px 0; }
+`;
+const sentCls = s => /pozit/i.test(s || "") ? "up" : /negat/i.test(s || "") ? "dn" : "";
+const stavCls = s => /plat/i.test(s || "") ? "up" : /tlak|padá|neplat/i.test(s || "") ? "dn" : "";
+const nl = s => esc(s || "").replace(/\n/g, "<br>");
+HOOKS.infoExtra.push(q => {
+  const z = (notes[current] || {}).tz; if (!z) return "";
+  const px = q && q.close, up = z.fair && px ? (z.fair / px - 1) * 100 : null;
+  let bar = "";
+  if (z.fbear && z.fbull && z.fbull > z.fbear && px){
+    const lo = Math.min(z.fbear, px) , hi = Math.max(z.fbull, px), P = v => ((v - lo) / (hi - lo) * 100).toFixed(1);
+    bar = `<div class="tzv"><i style="left:${P(px)}%"></i><span class="p" style="left:${P(px)}%">${fmt(px)}</span>
+      <span style="left:${P(z.fbear)}%">bear ${fmt(z.fbear)}</span>${z.fair ? `<span style="left:${P(z.fair)}%">férová ${fmt(z.fair)}</span>` : ""}<span style="left:${P(z.fbull)}%">bull ${fmt(z.fbull)}</span></div>`;
+  }
+  return `<details class="fbox" data-fb="t" ${openState.t !== false ? "open" : ""}><summary>Teze${z.pf ? ` <small style="font-weight:400;color:var(--muted)">· ${esc(z.pf)}</small>` : ""}</summary>
+    <div class="tzh">${z.sent ? `<span class="tzb ${sentCls(z.sent)}">${esc(z.sent)}</span>` : ""}${z.stav ? `<span class="tzb ${stavCls(z.stav)}">${esc(z.stav)}</span>` : ""}${z.verdict ? `<span class="tzb ${/siln/i.test(z.verdict) ? "up" : /slab/i.test(z.verdict) ? "dn" : ""}">výsledky: ${esc(z.verdict)}</span>` : ""}</div>
+    ${z.fair ? `<div class="tzt">Férová cena <b>${fmt(z.fair)}</b>${up != null ? ` <span class="${cls(up)}">(${sign(up)} % od ceny)</span>` : ""}${z.valAt ? ` <small>· ${esc(z.valAt)}</small>` : ""}</div>${bar}` : ""}
+    ${z.teze ? `<div class="tzt">${nl(z.teze)}</div>` : ""}
+    ${z.last ? `<div class="tzt"><small>Poslední hodnocení${z.lastAt ? " " + esc(z.lastAt) : ""}:</small><br>${nl(z.last)}</div>` : ""}
+    <a href="#" data-tz-open style="font-size:12px;color:var(--accent);text-decoration:none">📖 Celá teze</a>${z.report ? ` · <a href="${esc(z.report)}" target="_blank" rel="noopener" style="font-size:12px;color:var(--accent);text-decoration:none">Report ↗</a>` : ""}
+  </details>`;
+});
+// very small markdown (## headings, - lists, paragraphs) for the deep thesis
+const md = s => esc(s || "").split(/\n{2,}/).map(b => b.startsWith("## ") ? `<h4>${b.slice(3)}</h4>` : /^- /m.test(b) ? `<ul>${b.split("\n").map(l => `<li>${l.replace(/^- /, "")}</li>`).join("")}</ul>` : `<p>${b.replace(/\n/g, "<br>")}</p>`).join("");
+function openTeze(sym){
+  const z = (notes[sym] || {}).tz; if (!z) return;
+  const row = (l, v) => v ? `<h4>${l}</h4><p>${nl(v)}</p>` : "";
+  modal(`Teze – ${symOf(sym)[1]}${z.name ? " · " + z.name : ""}`, b => {
+    b.innerHTML = `<div class="tzdoc">
+      <div class="tzh">${z.sent ? `<span class="tzb ${sentCls(z.sent)}">${esc(z.sent)}</span>` : ""}${z.stav ? `<span class="tzb ${stavCls(z.stav)}">${esc(z.stav)}</span>` : ""}${z.pf ? `<span class="tzb">${esc(z.pf)}</span>` : ""}${z.themes ? `<span class="tzb">${esc(z.themes)}</span>` : ""}</div>
+      ${z.fair ? `<div class="xsum"><div><small>Bear</small><b>${fmt(z.fbear)}</b></div><div><small>Férová cena</small><b>${fmt(z.fair)}</b></div><div><small>Bull</small><b>${fmt(z.fbull)}</b></div><div><small>Cena teď</small><b>${fmt((quotes[sym] || {}).close)}</b></div></div>` : ""}
+      ${row("Teze", z.teze)}${row("Bull scénář", z.bullTxt)}${row("Bear scénář", z.bearTxt)}${row("Co sledovat", z.watch)}
+      ${row("Poslední hodnocení" + (z.lastAt ? " (" + esc(z.lastAt) + ")" : ""), z.last)}
+      ${row("Výsledky " + esc(z.eq || "") + (z.eqAt ? " (" + esc(z.eqAt) + ")" : "") + (z.verdict ? " – " + esc(z.verdict) : ""), z.changes)}
+      ${row("Jak je spočtená férová cena", z.how)}${row("Ohrožení násobku", z.risk)}${row("Klíčové ukazatele", z.kpi)}
+      ${z.deep ? `<h4 style="margin-top:20px;border-top:1px solid var(--line);padding-top:12px">Hloubková teze</h4>${md(z.deep)}` : ""}
+      ${z.report ? `<p><a href="${esc(z.report)}" target="_blank" rel="noopener">Otevřít report ↗</a></p>` : ""}
+      <p class="xnote">Ze Stocktrackeru (list „Teze“), naposledy importováno ${new Date(notes[sym].tzAt).toLocaleString("cs-CZ")}. Aktualizuješ znovu importem .xlsx v okně Portfolio.</p></div>`;
+  }, true);
+}
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-tz-open]")){ e.preventDefault(); openTeze(current); } });
+// Valuation lines in the chart: fair value (solid-ish), bear / bull (faint)
+HOOKS.overlay.push((W, H) => {
+  const z = (notes[current] || {}).tz; if (!z) return "";
+  let s = "";
+  [[z.fbear, "#ef5350", "Bear", ".45", "2 5"], [z.fair, "#4dd0e1", "Férová cena", ".9", "8 4"], [z.fbull, "#26a69a", "Bull", ".45", "2 5"]].forEach(([v, c, l, op, da]) => {
+    if (!v) return; const y = Y(v); if (y == null || y < 0 || y > H) return;
+    s += `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="${c}" stroke-opacity="${op}" stroke-width="1" stroke-dasharray="${da}"/>
+      <text x="${W * 0.7}" y="${y - 4}" fill="${c}" fill-opacity="${Math.min(1, +op + .3)}" font-size="11" text-anchor="middle" font-family="system-ui,sans-serif">${l} ${fmt(v)}</text>`;
+  });
+  return s;
+});
+// Notify once a day when the price falls below the bear value or rises above the bull value
+HOOKS.afterQuotes.push(() => {
+  const told = store.get("noteTold", {}), today = new Date().toDateString(); let ch = false;
+  for (const [s, n] of Object.entries(notes)){
+    const z = n.tz, q = quotes[s]; if (!z || !q || q.close == null) continue;
+    [["tzBear", z.fbear && q.close <= z.fbear, `je pod bear hodnotou ze teze: ${fmt(q.close)} ≤ ${fmt(z.fbear)}`], ["tzBull", z.fbull && q.close >= z.fbull, `je nad bull hodnotou ze teze: ${fmt(q.close)} ≥ ${fmt(z.fbull)}`]].forEach(([k, hit, msg]) => {
+      if (!hit || told[s + k] === today) return; told[s + k] = today; ch = true; notify(`📖 ${symOf(s)[1]} ${msg}`, z.stav ? "Stav teze: " + z.stav : "");
     });
   }
   if (ch) origSet("noteTold", told);
