@@ -425,7 +425,7 @@ function openPerf(){
         const moneyFmt = v => base === "CZK" ? Math.round(v).toLocaleString("cs-CZ") + " Kč" : fmt(v, 0) + " $";
         const ch = LC.createChart(cont, { autoSize:true, layout:{ background:{ type:"solid", color:"#0f1117" }, textColor:"#9aa1b2", fontSize:11 },
           grid:{ vertLines:{ color:"#161a23" }, horzLines:{ color:"#161a23" } }, rightPriceScale:{ borderColor:"#262b38" },
-          timeScale:{ borderColor:"#262b38" }, localization:{ locale:"cs-CZ", priceFormatter: mode === "czk" ? moneyFmt : v => (v > 0 ? "+" : "") + v.toFixed(1) + " %" } });
+          timeScale:{ borderColor:"#262b38", rightBarStaysOnScroll:true }, localization:{ locale:"cs-CZ", priceFormatter: mode === "czk" ? moneyFmt : v => (v > 0 ? "+" : "") + v.toFixed(1) + " %" } });
         charts.push(ch);
         if (mode === "czk"){
           // My value vs. "every deposit/withdrawal bought/sold SPY on the same day"
@@ -705,7 +705,7 @@ async function loadMini(m){
   if (m.chart) m.chart.remove();
   m.chart = LC.createChart(m.cbox, { autoSize:true, layout:{ background:{ type:"solid", color:"#0f1117" }, textColor:"#9aa1b2", fontSize:10 },
     grid:{ vertLines:{ color:"#161a23" }, horzLines:{ color:"#161a23" } }, rightPriceScale:{ borderColor:"#262b38" },
-    timeScale:{ borderColor:"#262b38", timeVisible: INTRADAY(m.cfg.tf), rightOffset:4 }, crosshair:{ mode:0 }, localization:{ locale:"cs-CZ" } });
+    timeScale:{ borderColor:"#262b38", timeVisible: INTRADAY(m.cfg.tf), rightOffset:4, rightBarStaysOnScroll:true }, crosshair:{ mode:0 }, localization:{ locale:"cs-CZ" } });
   const cs = m.chart.addSeries(LC.CandlestickSeries, { upColor:UP, downColor:DN, borderVisible:false, wickUpColor:UP, wickDownColor:DN });
   cs.setData(mb.map(b => ({ time:b.time, open:b.open, high:b.high, low:b.low, close:b.close })));
   [[50, "#e0b84a"], [200, "#3d7bfd"]].forEach(([n, c]) => { const v = sma(mb.map(b => b.close), n), s = m.chart.addSeries(LC.LineSeries, { color:c, lineWidth:1, lineStyle:2, priceLineVisible:false, lastValueVisible:false, crosshairMarkerVisible:false });

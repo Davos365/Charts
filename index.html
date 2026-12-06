@@ -757,7 +757,7 @@ function drawChart(){
     layout: { background: { type: "solid", color: "#0f1117" }, textColor: "#9aa1b2", fontSize: 11, panes: { separatorColor: "#262b38", separatorHoverColor: "#3d7bfd33" } },
     grid: { vertLines: { color: "#1a1e29" }, horzLines: { color: "#1a1e29" } },
     rightPriceScale: { borderColor: "#262b38", mode: scaleMode },
-    timeScale: { borderColor: "#262b38", timeVisible: intr, secondsVisible: false, rightOffset: 6 },
+    timeScale: { borderColor: "#262b38", timeVisible: intr, secondsVisible: false, rightOffset: 6, rightBarStaysOnScroll: true }, // zoom keeps the right edge (like TradingView), so zooming out reveals older candles
     crosshair: { mode: magnet ? 1 : 0 },
     localization: { locale: "cs-CZ" },
   });
