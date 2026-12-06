@@ -1145,7 +1145,16 @@ function idxToT(i){
   if (i >= n-1) return bars[n-1].t + (i - (n-1)) * avgStep();
   const lo = Math.floor(i); return bars[lo].t + (i - lo) * (bars[lo+1].t - bars[lo].t);
 }
-const X = i => chart.timeScale().logicalToCoordinate(i);
+// Lightweight Charts returns 0 for a fractional logical index (e.g. a drawing point between two candles or a
+// time after the last candle once new candles arrived), which stretched drawings to the left edge.
+// So whole indexes come from the chart and anything between them is interpolated here.
+const X = i => {
+  if (i == null || !isFinite(i)) return null;
+  const ts = chart.timeScale(), a = Math.floor(i), xa = ts.logicalToCoordinate(a);
+  if (i === a || xa == null) return xa;
+  const xb = ts.logicalToCoordinate(a + 1);
+  return xb == null ? null : xa + (i - a) * (xb - xa);
+};
 const Y = p => mainSeries.priceToCoordinate(p);
 // Current price line: from the last candle to the right edge only (like a ray), colour of the last candle
 HOOKS.overlay.push((W, H) => {
