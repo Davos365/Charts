@@ -1621,8 +1621,12 @@ svgEl.addEventListener("pointerdown", e => {
   if (!id) return;
   e.preventDefault(); e.stopPropagation();
   const d = drawings.find(x => String(x.id) === id); if (!d) return;
+  const wasSel = selected === d.id;
   selectDrawing(d.id);
-  if (d.locked || lockAll) return; // locked: can be selected (to unlock or edit settings), but not moved
+  if (d.locked || lockAll){ // locked: can be selected (to unlock or edit settings), but not moved
+    if (wasSel && window.toast) window.toast(lockAll ? "🔒 Všechny kresby jsou zamčené – odemkni je zámkem v liště nahoře." : "🔒 Kresba je zamčená – odemkni ji zámkem v liště nahoře.", 3000);
+    return;
+  }
   drag = { id: d.id, pt: t.dataset.pt != null ? +t.dataset.pt : -1, start: fromXY(x, y), sx: x, sy: y, orig: d.pts.map(p => ({ ...p })), moved: false };
   svgEl.setPointerCapture(e.pointerId);
 });

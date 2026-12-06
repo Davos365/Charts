@@ -50,6 +50,7 @@ css.textContent = `
 document.head.appendChild(css);
 const toasts = document.createElement("div"); toasts.id = "toasts"; document.body.appendChild(toasts);
 function toast(html, ms = 8000){ const t = document.createElement("div"); t.className = "toast"; t.innerHTML = html; toasts.appendChild(t); t.onclick = () => t.remove(); setTimeout(() => t.remove(), ms); }
+window.toast = toast;
 
 function modal(title, build, wide){
   const d = document.createElement("dialog");
@@ -1017,9 +1018,15 @@ function openDrawSettings(id){
 // 🔒 lock / unlock the selected drawing (locked = can't be moved or resized)
 const lockBtn = el("button", { className:"btn", title:"Zamknout / odemknout kresbu" });
 $("selBar").insertBefore(lockBtn, $("selDel"));
-lockBtn.onclick = () => { const d = drawings.find(x => x.id === selected); if (!d) return; d.locked = !d.locked; saveDrawings(); updateSelBar(); toast(d.locked ? "🔒 Kresba zamčená – nejde posunout." : "🔓 Kresba odemčená.", 2500); };
+lockBtn.onclick = () => {
+  const d = drawings.find(x => x.id === selected); if (!d) return;
+  // "Lock all drawings" is on: this button turns it off, otherwise the drawing still can't be edited
+  if (lockAll){ lockAll = false; store.set("lockAll", false); d.locked = false; saveDrawings(); renderLeftBar(); updateSelBar(); toast("🔓 Všechny kresby odemčené.", 2500); return; }
+  d.locked = !d.locked; saveDrawings(); updateSelBar(); toast(d.locked ? "🔒 Kresba zamčená – nejde posunout." : "🔓 Kresba odemčená.", 2500);
+};
 const origUpd2 = updateSelBar;
-updateSelBar = function(){ origUpd2(); const d = drawings.find(x => x.id === selected); if (d){ lockBtn.textContent = d.locked ? "🔒" : "🔓"; lockBtn.classList.toggle("on", !!d.locked); } };
+updateSelBar = function(){ origUpd2(); const d = drawings.find(x => x.id === selected); if (d){ const L = d.locked || lockAll; lockBtn.textContent = L ? "🔒" : "🔓"; lockBtn.classList.toggle("on", L);
+  lockBtn.title = lockAll ? "Všechny kresby jsou zamčené – klikni pro odemčení" : "Zamknout / odemknout kresbu"; } };
 const origMDraw = $("mDraw").onclick;
 $("mDraw").onclick = () => { origMDraw(); const g = [...document.querySelectorAll("#sheet .grid")].pop();
   if (g) chip(g, glyph(lockAll ? "lock" : "unlock") + `<small>${lockAll ? "Odemknout kresby" : "Zamknout kresby"}</small>`, lockAll, () => { lockAll = !lockAll; store.set("lockAll", lockAll); drawVer++; renderLeftBar(); closeSheet(); }); };
