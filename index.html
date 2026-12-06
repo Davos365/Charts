@@ -595,14 +595,33 @@ async function fetchBars(sym, intv, force){
   const noTD = store.get("tdNo", {});
   if (/^(TVC|SP|CBOE|ECONOMICS|FRED):/.test(sym) || (noTD[sym] && Date.now() - noTD[sym] < 7 * 864e5)) throw { unsupported: true };
   if (!apiKey) throw { needKey: true };
-  creditsUsed++;
-  const p = tdParams(sym);
-  p.set("interval", intv); p.set("outputsize", "5000"); p.set("order", "asc"); p.set("timezone", "UTC"); p.set("apikey", apiKey);
-  const r = await fetch("https://api.twelvedata.com/time_series?" + p);
-  const j = await r.json();
+  // The same candles asked for twice at once (main chart + layout + compare) are fetched only once
+  if (inflight[key]) return inflight[key];
+  const job = tdFetch(sym, intv, key, noTD);
+  inflight[key] = job; job.finally(() => { if (inflight[key] === job) delete inflight[key]; }).catch(() => {});
+  return job;
+}
+const inflight = {};
+async function tdFetch(sym, intv, key, noTD){
+  let j;
+  for (let attempt = 0; ; attempt++){
+    creditsUsed++;
+    const p = tdParams(sym);
+    p.set("interval", intv); p.set("outputsize", "5000"); p.set("order", "asc"); p.set("timezone", "UTC"); p.set("apikey", apiKey);
+    const r = await fetch("https://api.twelvedata.com/time_series?" + p);
+    j = await r.json();
+    // Free plan: 8 requests a minute. Wait for the next minute and try again instead of failing.
+    if (j.code === 429 && !/day/i.test(j.message || "") && attempt < 2){
+      const wait = (61 - new Date().getSeconds()) * 1000;
+      if (sym === current && intv === interval) showMsg(`Limit 8 načtení za minutu – graf se načte za ${Math.round(wait / 1000)} s…`);
+      await new Promise(r => setTimeout(r, wait));
+      continue;
+    }
+    break;
+  }
   if (j.status === "error" || !j.values){
     if ([400, 403, 404].includes(j.code)){ noTD[sym] = Date.now(); store.set("tdNo", noTD); throw { unsupported: true, message: j.message }; }
-    throw { message: j.message || "Data se nepodařilo načíst.", code: j.code };
+    throw { message: j.message || "Data se nepodařilo načíst.", code: j.code, daily: j.code === 429 && /day/i.test(j.message || "") };
   }
   const intr = INTRADAY(intv);
   const out = j.values.map(v => {
@@ -625,17 +644,24 @@ async function renderChart(force){
   if (HOOKS.blockReload && HOOKS.blockReload()) return; // e.g. during bar replay
   if (!LC){ showMsg("Graf se nenačetl – zkontroluj připojení k internetu."); return; }
   showMsg(bars.length ? "" : "Načítám…");
+  const want = current + "|" + interval;
   try {
-    bars = await loadBars(force);
+    const b = await loadBars(force);
+    if (want !== current + "|" + interval) return; // user switched symbol/timeframe meanwhile
+    bars = b;
     showMsg("");
   } catch (e) {
+    if (want !== current + "|" + interval) return;
     bars = [];
     if (chart){ chart.remove(); chart = null; mainSeries = null; }
     $("legend").innerHTML = ""; $("draw").innerHTML = ""; $("liq").innerHTML = ""; liqData = null;
     if (e.unsupported) { tvFallback(); return; }
-    if (e.needKey) showMsg('Pro vlastní graf je potřeba bezplatný klíč Twelve Data.<br><button class="primary" onclick="openSettings()">Nastavit klíč</button>');
-    else if (e.code === 429) showMsg("Překročen limit bezplatného tarifu (8 načtení za minutu). Zkus to za chvíli.");
-    else showMsg("Graf pro " + esc(current) + " se nepodařilo načíst.<br><small>" + esc(e.message || String(e)) + "</small>");
+    if (e.needKey){ showMsg('Pro vlastní graf je potřeba bezplatný klíč Twelve Data.<br><button class="primary" onclick="openSettings()">Nastavit klíč</button>'); return; }
+    // Limit used up or Twelve Data failed: show TradingView's chart instead of an empty screen
+    tvFallback(e.daily ? "Denní limit Twelve Data (800) je vyčerpaný – zítra se vrátí vlastní graf."
+      : e.code === 429 ? "Limit Twelve Data (8 načtení/min) – za chvíli se vrátí vlastní graf."
+      : "Twelve Data teď graf nevrátila (" + (e.message || "chyba") + ").");
+    if (!e.daily) setTimeout(() => { if (!chart && $("tvc")) renderChart(); }, 65000);
     return;
   }
   drawChart();
@@ -669,7 +695,7 @@ const TV_ALT = {
   "HKEX:1810":"OTC:XIACY",
 };
 const TV_BLOCKED = /^(TVC|SP|CBOE|ECONOMICS|HKEX):/;
-async function tvFallback(){
+async function tvFallback(reason){
   const sym = current, tf = interval;
   const alt = TV_ALT[sym];
   if (!alt && TV_BLOCKED.test(sym)){
@@ -692,7 +718,7 @@ async function tvFallback(){
     studies: inds.filter(i => TV_STUDY[i.type]).map(i => TV_STUDY[i.type](paramsOf(i))),
   });
   const n = $("tvNote");
-  n.textContent = alt
+  n.textContent = reason ? "Graf od TradingView: " + reason : alt
     ? `Graf od TradingView: ${alt} (náhrada za ${symOf(sym)[1]}, hodnoty se mohou mírně lišit). Kredity se nečerpají.`
     : "Graf od TradingView – tento symbol Twelve Data zdarma nenabízí. Kresby a vlastní indikátory tu nejsou, kredity se nečerpají.";
   n.classList.add("show"); clearTimeout(n._t); n._t = setTimeout(() => n.classList.remove("show"), 5000);
