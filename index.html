@@ -650,6 +650,11 @@ async function renderChart(force){
     if (want !== current + "|" + interval) return; // user switched symbol/timeframe meanwhile
     bars = b;
     showMsg("");
+    if (bars.length && usOpenNow()){
+      // Intraday candles are real-time: use their last close as the live price; on daily charts ask for it right away
+      if (INTRADAY(interval)){ live = { sym: current, price: bars[bars.length - 1].close, at: Date.now() }; applyLive(); renderList(); renderInfo(); }
+      else if (!live || live.sym !== current) setTimeout(liveTick, 300);
+    }
   } catch (e) {
     if (want !== current + "|" + interval) return;
     bars = [];
@@ -1821,9 +1826,56 @@ async function loadQuotes(){
     const j = await r.json();
     j.data.forEach(row => { const q = {}; COLS.forEach((c, i) => q[c] = row.d[i]); quotes[row.s] = q; });
   } catch (e) { /* offline: keep last values */ }
+  applyLive();
   renderList(); renderInfo(); mergeQuote();
   HOOKS.afterQuotes.forEach(f => { try { f(); } catch (e) { console.warn(e); } });
 }
+
+// ===== Live price for the open chart =====
+// TradingView's free quotes for NYSE/NASDAQ are 15 min late. During regular US hours the open symbol's
+// price is taken once a minute from Twelve Data (real-time on the free plan, 1 credit a minute).
+let live = null; // { sym, price, at }
+function usOpenNow(){
+  const [ex] = symOf(current); if (!US_EX.test(ex)) return false;
+  const { dow, min } = nyNow(), q = quotes[current];
+  const holiday = min >= 590 && q && q.current_session === "out_of_session";
+  return dow >= 1 && dow <= 5 && min >= 570 && min < 961 && !holiday;
+}
+function applyLive(){
+  const q = quotes[current];
+  if (!q || !live || live.sym !== current || Date.now() - live.at > 180e3 || q.close == null) return;
+  if (Math.abs(live.price - q.close) / q.close > 0.25) return; // nonsense guard
+  const prev = q.close - (q.change_abs || 0); // previous close
+  q.close = live.price; q.change_abs = live.price - prev; q.change = prev ? (live.price / prev - 1) * 100 : 0;
+  if (q.high != null) q.high = Math.max(q.high, live.price);
+  if (q.low != null) q.low = Math.min(q.low, live.price);
+  q.update_mode = "live";
+}
+async function liveTick(){
+  if (document.hidden || !apiKey || !bars.length || !usOpenNow() || (HOOKS.blockReload && HOOKS.blockReload())) return;
+  const sym = current, noTD = store.get("tdNo", {});
+  if (noTD[sym] && Date.now() - noTD[sym] < 7 * 864e5) return;
+  let price;
+  try {
+    if (INTRADAY(interval)){
+      await renderChart(true); // intraday: fresh candles (replaces the 2-minute refresh), price = last candle
+      if (sym !== current || !bars.length) return;
+      price = bars[bars.length - 1].close;
+    } else {
+      const p = tdParams(sym);
+      p.set("interval", "1min"); p.set("outputsize", "1"); p.set("apikey", apiKey);
+      creditsUsed++;
+      const j = await (await fetch("https://api.twelvedata.com/time_series?" + p)).json();
+      if (!j.values || !j.values[0]) return; // limit hit or error: just wait for the next minute
+      price = +j.values[0].close;
+    }
+  } catch (e) { return; }
+  if (sym !== current || !isFinite(price)) return;
+  live = { sym, price, at: Date.now() };
+  applyLive(); renderList(); renderInfo(); mergeQuote();
+}
+setTimeout(liveTick, 3000);
+setInterval(liveTick, 60000);
 
 function extSession(q){
   const cs = q.current_session;
@@ -1875,7 +1927,7 @@ function renderInfo(){
       <span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change_abs"])} ${sign(q[s+"market_change"])}%</span></div>
     <div class="when"><span class="sess">${s === "pre" ? "☀ Pre-market" : "☾ Post-market"}</span></div>` : "";
   const ratio = q.average_volume_30d_calc ? Math.min(1, q.volume / (q.volume + q.average_volume_30d_calc)) : 0;
-  const delayed = String(q.update_mode || "").startsWith("delayed") ? " · zpožděno 15 min" : "";
+  const delayed = q.update_mode === "live" ? ` · <b style="color:${UP}">● živě</b> (Twelve Data)` : String(q.update_mode || "").startsWith("delayed") ? " · zpožděno 15 min" : "";
   box.innerHTML = `<div class="card${store.get("cardMini", false) ? " mini" : ""}">
     <div class="t" title="Sbalit / rozbalit">${logoHtml(current)}${esc(sym)}<span class="tog">▾</span></div>
     <div class="d">${esc([q.description, q.exchange].filter(Boolean).join(" · "))}</div>
@@ -2159,7 +2211,7 @@ loadDrawings(); renderLeftBar(); renderTf(); renderRanges(); renderScaleBtns(); 
 requestAnimationFrame(drawLoop);
 loadQuotes();
 setInterval(loadQuotes, 60000);
-setInterval(() => { if (!document.hidden && INTRADAY(interval)) renderChart(); }, 120000);
+setInterval(() => { if (!document.hidden && INTRADAY(interval) && !usOpenNow()) renderChart(); }, 120000); // during US hours liveTick refreshes every minute
 document.addEventListener("visibilitychange", () => { if (!document.hidden) { loadQuotes(); renderChart(); } });
 
 if ("serviceWorker" in navigator){
