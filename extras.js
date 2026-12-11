@@ -1685,6 +1685,150 @@ function daySummary(test){
 HOOKS.afterQuotes.push(() => daySummary());
 window.daySummary = () => daySummary(true); // manual preview (console)
 
+// =====================================================================
+// 22) NEWS – headlines per stock + "why is it moving today", market & economy news (TradingView, translated to Czech)
+// =====================================================================
+SYMI.news = '<rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M6 7.5h8M6 10h8M6 12.5h5"/>';
+css.textContent += `
+  .nws { list-style:none; margin:0; padding:0; }
+  .nws li { padding:7px 0; border-bottom:1px solid #1c2130; font-size:12.5px; line-height:1.4; }
+  .nws li:last-child { border-bottom:0; }
+  .nws .h { cursor:pointer; color:var(--text); }
+  .nws .h:hover { color:var(--accent); }
+  .nws .m { color:var(--muted); font-size:11px; }
+  .nws .sd { margin:5px 0 2px; color:#c5cad6; background:var(--bg); border-left:2px solid var(--accent); padding:6px 8px; border-radius:0 4px 4px 0; }
+  .nws a { color:var(--accent); text-decoration:none; font-size:11.5px; }
+  .why { margin:2px 0 8px; padding:7px 9px; border-radius:6px; background:var(--bg); border:1px solid var(--line); font-size:12.5px; line-height:1.45; }
+  .why b { font-size:12.5px; }
+  .ntabs { display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px; align-items:center; }
+  .mover { padding:9px 0; border-bottom:1px solid var(--line); }
+  .mover .top { display:flex; gap:8px; align-items:baseline; cursor:pointer; }
+  .mover .top b { font-size:14px; }
+`;
+const NEWS = "https://news-headlines.tradingview.com/v2/";
+let newsCs = store.get("newsCs", true);
+const newsCache = {}, storyCache = {}, trCache = {};
+async function newsList(qs){
+  const c = newsCache[qs]; if (c && Date.now() - c.at < 5 * 60e3) return c.items;
+  const j = await (await fetch(NEWS + "headlines?client=web&lang=en&" + qs)).json();
+  const items = (j.items || []).filter(i => i.title && i.published).slice(0, 40);
+  newsCache[qs] = { at: Date.now(), items }; return items;
+}
+async function story(id){
+  if (id in storyCache) return storyCache[id];
+  try { const j = await (await fetch(NEWS + "story?id=" + encodeURIComponent(id) + "&lang=en")).json(); return storyCache[id] = (j.shortDescription || "").replace(/^By \p{Lu}[^\n]{1,80}?\p{Ll}(?=\p{Lu}\p{Ll})/u, "").trim(); } // drop a glued byline ("By Adam ClarkDell …")
+  catch { return ""; }
+}
+// Machine translation EN → CS (Google). Several texts in one request, separated by new lines.
+async function trMany(arr){
+  if (!newsCs) return arr;
+  const need = [...new Set(arr.filter(t => t && !(t in trCache)))];
+  for (let i = 0; i < need.length; ){
+    const chunk = []; let len = 0;
+    while (i < need.length && (len + need[i].length < 1500 || !chunk.length)){ chunk.push(need[i].replace(/\n/g, " ")); len += need[i].length; i++; }
+    try {
+      const j = await (await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=cs&dt=t&q=" + encodeURIComponent(chunk.join("\n")))).json();
+      const out = j[0].map(x => x[0]).join("").split("\n").map(s => s.trim()).filter(Boolean);
+      if (out.length === chunk.length) chunk.forEach((t, k) => trCache[t] = out[k]);
+      else if (chunk.length === 1) trCache[chunk[0]] = out.join(" ");
+    } catch {}
+  }
+  return arr.map(t => (t && trCache[t.replace(/\n/g, " ")]) || t);
+}
+const ago = ts => { const m = Math.round((Date.now() / 1000 - ts) / 60);
+  return m < 60 ? `před ${Math.max(1, m)} min` : m < 24 * 60 ? `před ${Math.round(m / 60)} h` : new Date(ts * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" }); };
+const storyUrl = it => "https://www.tradingview.com" + (it.storyPath || "/news/");
+function newsLi(it, title, open){
+  const src = it.source || (it.provider && it.provider.name) || "";
+  return `<li><div class="h" data-nid="${esc(it.id)}">${esc(title)}</div><div class="m">${ago(it.published)}${src ? " · " + esc(src) : ""}</div>
+    ${open ? `<div class="sd">${open === true ? "Načítám…" : esc(open)}</div><a href="${esc(storyUrl(it))}" target="_blank" rel="noopener">Celý článek na TradingView ↗</a>` : ""}</li>`;
+}
+// Expanded headline → its short description (translated)
+const newsOpen = {}; // id -> true (loading) | text
+const newsById = {};
+async function toggleNews(id, rerender){
+  if (newsOpen[id]){ delete newsOpen[id]; rerender(); return; }
+  newsOpen[id] = true; rerender();
+  const sd = await story(id), [t] = await trMany([sd || "Shrnutí není k dispozici – otevři celý článek."]);
+  if (newsOpen[id]) { newsOpen[id] = t; rerender(); }
+}
+// --- card: news for the open stock + why it moves today ---
+const symNews = {}; // sym -> { at, items, titles, why, whyFor }
+async function loadSymNews(sym){
+  const s = symNews[sym]; if (s && (s.busy || Date.now() - s.at < 5 * 60e3)) return;
+  symNews[sym] = { ...(s || {}), busy: true, at: Date.now() };
+  try {
+    const items = (await newsList("symbol=" + encodeURIComponent(sym))).slice(0, 8);
+    items.forEach(i => newsById[i.id] = i);
+    const titles = await trMany(items.map(i => i.title));
+    const r = { at: Date.now(), items, titles };
+    // "why": the newest story from the last 24 h, if the stock moves ≥ 2 % today
+    const q = quotes[sym], fresh = items.find(i => Date.now() / 1000 - i.published < 86400);
+    if (q && Math.abs(q.change || 0) >= 2 && fresh){ const [w] = await trMany([await story(fresh.id)]); if (w) { r.why = w; r.whyId = fresh.id; } }
+    symNews[sym] = r;
+  } catch { symNews[sym] = { at: Date.now() - 4 * 60e3, items: [], titles: [] }; }
+  if (sym === current) renderInfo();
+}
+HOOKS.infoExtra.push(q => {
+  const s = symNews[current]; if (!s || !s.items){ loadSymNews(current); return ""; }
+  if (Date.now() - s.at > 5 * 60e3) loadSymNews(current);
+  if (!s.items.length) return "";
+  const why = s.why && q ? `<div class="why"><b class="${cls(q.change)}">Proč dnes ${sign(q.change)} %:</b> ${esc(s.why)}
+    <br><a href="${esc(storyUrl(newsById[s.whyId] || {}))}" target="_blank" rel="noopener" style="color:var(--accent);text-decoration:none;font-size:11.5px">Zdroj ↗</a></div>` : "";
+  return `<details class="fbox" data-fb="n" ${openState.n !== false ? "open" : ""}><summary>Zprávy <small style="font-weight:400;color:var(--muted)">· ${ago(s.items[0].published)}</small></summary>
+    ${why}<ul class="nws">${s.items.slice(0, 6).map((it, k) => newsLi(it, s.titles[k], newsOpen[it.id])).join("")}</ul>
+    <p class="xnote" style="margin:4px 0 0">Klikni na titulek pro krátké shrnutí. ${newsCs ? "Strojový překlad z angličtiny." : ""}</p></details>`;
+});
+document.addEventListener("click", e => {
+  const h = e.target.closest && e.target.closest("#info [data-nid]"); if (!h) return;
+  toggleNews(h.dataset.nid, renderInfo);
+});
+// --- modal: movers in your lists, market, economy ---
+let newsTab = "movers";
+function openNews(){
+  modal("Zprávy z trhů", async (b, re) => {
+    const tabs = [["movers", "Moje akcie – co se hýbe"], ["index", "Trh"], ["economic", "Ekonomika"]];
+    b.innerHTML = `<div class="ntabs">${tabs.map(([k, l]) => `<button class="xbtn" data-tab="${k}" style="${k === newsTab ? "border-color:var(--accent);color:var(--accent)" : ""}">${l}</button>`).join("")}
+      <label style="margin-left:auto;font-size:12px;color:var(--muted)"><input type="checkbox" id="ncs" ${newsCs ? "checked" : ""}> česky (strojový překlad)</label></div><div id="nbody" class="xnote">Načítám…</div>`;
+    b.querySelectorAll("[data-tab]").forEach(x => x.onclick = () => { newsTab = x.dataset.tab; re(); });
+    b.querySelector("#ncs").onchange = e => { newsCs = e.target.checked; store.set("newsCs", newsCs); for (const k in symNews) delete symNews[k]; renderInfo(); re(); };
+    const box = b.querySelector("#nbody");
+    const draw = html => { if (box.isConnected) { box.className = ""; box.innerHTML = html; } };
+    try {
+      if (newsTab === "movers"){
+        const syms = [...new Set([...list, ...heldSyms()])].filter(s => quotes[s] && quotes[s].change != null && /^(NASDAQ|NYSE|AMEX|ARCA|NYSEARCA|BATS|TSX|LSE|XETR|EURONEXT)/.test(s));
+        const mv = syms.map(s => ({ s, q: quotes[s] })).filter(x => Math.abs(x.q.change) >= 2).sort((a, c) => Math.abs(c.q.change) - Math.abs(a.q.change)).slice(0, 10);
+        if (!mv.length){ draw(`<p class="xnote">Dnes se žádná z tvých akcií nehýbe o 2 % a víc. 🙂</p>`); return; }
+        const rows = await Promise.all(mv.map(async x => {
+          const items = (await newsList("symbol=" + encodeURIComponent(x.s)).catch(() => [])).filter(i => Date.now() / 1000 - i.published < 3 * 86400).slice(0, 3);
+          items.forEach(i => newsById[i.id] = i);
+          const sd = items[0] ? await story(items[0].id) : "";
+          return { ...x, items, sd };
+        }));
+        const tr = await trMany(rows.flatMap(r => [r.sd, ...r.items.map(i => i.title)]));
+        let k = 0;
+        draw(`<p class="xnote" style="margin-top:0">Akcie z tvých seznamů a portfolií, které se dnes hýbou o 2 % a víc, s nejnovější zprávou.</p>` + rows.map(r => {
+          const sd = tr[k++], titles = r.items.map(() => tr[k++]);
+          return `<div class="mover"><div class="top" data-go="${esc(r.s)}">${logoHtml(r.s)}<b>${esc(symOf(r.s)[1])}</b><span class="${cls(r.q.change)}">${sign(r.q.change)} %</span><small style="color:var(--muted)">${esc(r.q.description || "")}</small></div>
+            ${r.sd ? `<div class="why" style="margin-top:6px">${esc(sd)}</div>` : `<p class="xnote">Žádná čerstvá zpráva – pohyb může být součástí širšího trhu nebo sektoru.</p>`}
+            ${r.items.length ? `<ul class="nws">${r.items.map((it, j) => newsLi(it, titles[j], newsOpen[it.id])).join("")}</ul>` : ""}</div>`;
+        }).join(""));
+      } else {
+        const items = (await newsList("category=" + newsTab)).slice(0, 30);
+        items.forEach(i => newsById[i.id] = i);
+        const titles = await trMany(items.map(i => i.title));
+        draw(`<ul class="nws">${items.map((it, j) => newsLi(it, titles[j], newsOpen[it.id])).join("")}</ul>`);
+      }
+      box.onclick = e => {
+        const g = e.target.closest("[data-go]"); if (g){ select(g.dataset.go); b.closest("dialog").close(); return; }
+        const h = e.target.closest("[data-nid]"); if (h) toggleNews(h.dataset.nid, re);
+      };
+    } catch { draw(`<p class="xnote">Zprávy se nepodařilo načíst – zkus to za chvíli.</p>`); }
+  }, true);
+}
+topBtn("news", "Zprávy", "Zprávy z trhů – co hýbe tvými akciemi", openNews);
+HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.news) + "<small>Zprávy</small>", false, () => { closeSheet(); openNews(); }));
+
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();
 })();
