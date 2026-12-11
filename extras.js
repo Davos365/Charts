@@ -875,7 +875,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 let ghToken = store.get("ghtoken", ""), gistId = store.get("gistid", ""), localStamp = store.get("syncStamp", 0), pushTimer = null, applying = false, lastPull = 0, syncStatus = "";
 const origSet = store.set;
@@ -1707,16 +1707,42 @@ css.textContent += `
 `;
 const NEWS = "https://news-headlines.tradingview.com/v2/";
 let newsCs = store.get("newsCs", true);
+// TradingView news allows only localhost (CORS) → elsewhere it goes through the user's own Cloudflare Worker
+const newsDirect = /^(localhost|127\.0\.0\.1)$/.test(location.hostname);
+const proxyOf = () => String(store.get("newsProxy", "") || "").trim().replace(/\/+$/, ""); // synced between devices
+const newsReady = () => newsDirect || !!proxyOf();
+const viaProxy = (u, p = proxyOf()) => p ? p + "/?u=" + encodeURIComponent(u) : u;
+const nf = u => fetch(viaProxy(u));
+// Setup form (shown until a proxy is saved): paste the worker address, test it, save
+function proxyForm(box, done){
+  box.innerHTML = `<div class="why" style="font-size:13px"><b>📰 Zprávy potřebují tvůj vlastní Cloudflare proxy</b><br>
+    TradingView neumožňuje číst zprávy přímo z adresy aplikace. Vytvoř si zdarma Cloudflare Worker s kódem ze souboru
+    <a href="cloudflare-news-proxy.js" target="_blank" style="color:var(--accent)">cloudflare-news-proxy.js</a> a sem vlož jeho adresu.</div>
+    <div class="xrow"><input id="npx" placeholder="https://neco.tvuj-ucet.workers.dev" value="${esc(proxyOf())}" style="flex:1;min-width:220px"><button class="primary" id="npxOk">Vyzkoušet a uložit</button></div>
+    <p class="xnote" id="npxMsg"></p>`;
+  box.querySelector("#npxOk").onclick = async () => {
+    const msg = box.querySelector("#npxMsg"), p = box.querySelector("#npx").value.trim().replace(/\/+$/, "");
+    if (!/^https:\/\/[^/]+/.test(p)){ msg.textContent = "Zadej adresu začínající https://"; return; }
+    msg.textContent = "Zkouším…";
+    try {
+      const j = await (await fetch(viaProxy(NEWS + "headlines?client=web&lang=en&symbol=NASDAQ%3AAAPL", p))).json();
+      if (!j.items || !j.items.length) throw 0;
+      store.set("newsProxy", p); for (const k in newsCache) delete newsCache[k]; for (const k in symNews) delete symNews[k];
+      msg.innerHTML = `<span class="up">✅ Funguje! Zprávy se načítají (např. „${esc(j.items[0].title)}“).</span>`;
+      renderInfo(); setTimeout(done, 1200);
+    } catch { msg.innerHTML = `<span class="dn">Nefunguje – zkontroluj adresu a jestli je ve Workeru vložený a nasazený (Deploy) kód.</span>`; }
+  };
+}
 const newsCache = {}, storyCache = {}, trCache = {};
 async function newsList(qs){
   const c = newsCache[qs]; if (c && Date.now() - c.at < 5 * 60e3) return c.items;
-  const j = await (await fetch(NEWS + "headlines?client=web&lang=en&" + qs)).json();
+  const j = await (await nf(NEWS + "headlines?client=web&lang=en&" + qs)).json();
   const items = (j.items || []).filter(i => i.title && i.published).slice(0, 40);
   newsCache[qs] = { at: Date.now(), items }; return items;
 }
 async function story(id){
   if (id in storyCache) return storyCache[id];
-  try { const j = await (await fetch(NEWS + "story?id=" + encodeURIComponent(id) + "&lang=en")).json(); return storyCache[id] = (j.shortDescription || "").replace(/^By \p{Lu}[^\n]{1,80}?\p{Ll}(?=\p{Lu}\p{Ll})/u, "").trim(); } // drop a glued byline ("By Adam ClarkDell …")
+  try { const j = await (await nf(NEWS + "story?id=" + encodeURIComponent(id) + "&lang=en")).json(); return storyCache[id] = (j.shortDescription || "").replace(/^By \p{Lu}[^\n]{1,80}?\p{Ll}(?=\p{Lu}\p{Ll})/u, "").trim(); } // drop a glued byline ("By Adam ClarkDell …")
   catch { return ""; }
 }
 // Machine translation EN → CS (Google). Several texts in one request, separated by new lines.
@@ -1770,6 +1796,7 @@ async function loadSymNews(sym){
   if (sym === current) renderInfo();
 }
 HOOKS.infoExtra.push(q => {
+  if (!newsReady()) return `<div class="xnotes"><a href="#" data-news-setup>📰 Zapnout zprávy (jednorázové nastavení)</a></div>`;
   const s = symNews[current]; if (!s || !s.items){ loadSymNews(current); return ""; }
   if (Date.now() - s.at > 5 * 60e3) loadSymNews(current);
   if (!s.items.length) return "";
@@ -1780,6 +1807,7 @@ HOOKS.infoExtra.push(q => {
     <p class="xnote" style="margin:4px 0 0">Klikni na titulek pro krátké shrnutí. ${newsCs ? "Strojový překlad z angličtiny." : ""}</p></details>`;
 });
 document.addEventListener("click", e => {
+  if (e.target.closest && e.target.closest("[data-news-setup]")){ e.preventDefault(); openNews(); return; }
   const h = e.target.closest && e.target.closest("#info [data-nid]"); if (!h) return;
   toggleNews(h.dataset.nid, renderInfo);
 });
@@ -1789,22 +1817,27 @@ function openNews(){
   modal("Zprávy z trhů", async (b, re) => {
     const tabs = [["movers", "Moje akcie – co se hýbe"], ["index", "Trh"], ["economic", "Ekonomika"]];
     b.innerHTML = `<div class="ntabs">${tabs.map(([k, l]) => `<button class="xbtn" data-tab="${k}" style="${k === newsTab ? "border-color:var(--accent);color:var(--accent)" : ""}">${l}</button>`).join("")}
-      <label style="margin-left:auto;font-size:12px;color:var(--muted)"><input type="checkbox" id="ncs" ${newsCs ? "checked" : ""}> česky (strojový překlad)</label></div><div id="nbody" class="xnote">Načítám…</div>`;
+      <label style="margin-left:auto;font-size:12px;color:var(--muted)"><input type="checkbox" id="ncs" ${newsCs ? "checked" : ""}> česky (strojový překlad)</label>
+      ${proxyOf() ? `<button class="xbtn" id="npxEdit" title="Adresa Cloudflare proxy pro zprávy">⚙</button>` : ""}</div><div id="nbody" class="xnote">Načítám…</div>`;
     b.querySelectorAll("[data-tab]").forEach(x => x.onclick = () => { newsTab = x.dataset.tab; re(); });
+    const pe = b.querySelector("#npxEdit"); if (pe) pe.onclick = () => { const box = b.querySelector("#nbody"); box.className = ""; proxyForm(box, re); };
+    if (!newsReady()){ const box = b.querySelector("#nbody"); box.className = ""; proxyForm(box, re); return; }
     b.querySelector("#ncs").onchange = e => { newsCs = e.target.checked; store.set("newsCs", newsCs); for (const k in symNews) delete symNews[k]; renderInfo(); re(); };
     const box = b.querySelector("#nbody");
-    const draw = html => { if (box.isConnected) { box.className = ""; box.innerHTML = html; } };
+    const draw = html => { if (box.isConnected && !box.querySelector("#npx")) { box.className = ""; box.innerHTML = html; } };
     try {
       if (newsTab === "movers"){
         const syms = [...new Set([...list, ...heldSyms()])].filter(s => quotes[s] && quotes[s].change != null && /^(NASDAQ|NYSE|AMEX|ARCA|NYSEARCA|BATS|TSX|LSE|XETR|EURONEXT)/.test(s));
         const mv = syms.map(s => ({ s, q: quotes[s] })).filter(x => Math.abs(x.q.change) >= 2).sort((a, c) => Math.abs(c.q.change) - Math.abs(a.q.change)).slice(0, 10);
         if (!mv.length){ draw(`<p class="xnote">Dnes se žádná z tvých akcií nehýbe o 2 % a víc. 🙂</p>`); return; }
         const rows = await Promise.all(mv.map(async x => {
-          const items = (await newsList("symbol=" + encodeURIComponent(x.s)).catch(() => [])).filter(i => Date.now() / 1000 - i.published < 3 * 86400).slice(0, 3);
+          let err = false;
+          const items = (await newsList("symbol=" + encodeURIComponent(x.s)).catch(() => { err = true; return []; })).filter(i => Date.now() / 1000 - i.published < 3 * 86400).slice(0, 3);
           items.forEach(i => newsById[i.id] = i);
           const sd = items[0] ? await story(items[0].id) : "";
-          return { ...x, items, sd };
+          return { ...x, items, sd, err };
         }));
+        if (rows.every(r => r.err)) throw 0; // nothing loaded at all → show the error, not "no news"
         const tr = await trMany(rows.flatMap(r => [r.sd, ...r.items.map(i => i.title)]));
         let k = 0;
         draw(`<p class="xnote" style="margin-top:0">Akcie z tvých seznamů a portfolií, které se dnes hýbou o 2 % a víc, s nejnovější zprávou.</p>` + rows.map(r => {
