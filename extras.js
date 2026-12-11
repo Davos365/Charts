@@ -1886,11 +1886,15 @@ HOOKS.infoExtra.push(q => {
   const why = sum.length ? `<div class="why"><b class="${moving ? cls(q.change) : ""}">${moving ? `Proč dnes ${sign(q.change)} %` : "Shrnutí zpráv"}</b>
     <ul class="sumL">${sum.map(x => `<li>${esc(x.text)} <a href="${esc(storyUrl(newsById[x.id] || {}))}" target="_blank" rel="noopener" title="Zdroj">${ago(x.published)}${x.source ? " · " + esc(x.source) : ""} ↗</a></li>`).join("")}</ul></div>` : "";
   const newest = Math.max(...arts.map(a => a.published), ...s.items.map(i => i.published));
-  // Articles from the open web (click = original site); TradingView headlines only as a fallback
-  const listHtml = arts.length
-    ? `<details class="more" ${openState.nm ? "open" : ""}><summary>Další články (${Math.min(7, arts.length)})</summary><ul class="nws">${arts.slice(0, 7).map((a, k) => artLi(a, s.artTitles[k])).join("")}</ul>
-       <p class="xnote" style="margin:4px 0 0">Klik otevře původní článek. 🔒 = placený web.</p></details>`
-    : `<details class="more" ${openState.nm ? "open" : ""}><summary>Další zprávy</summary><ul class="nws">${s.items.slice(0, 6).map((it, k) => newsLi(it, s.titles[k], newsOpen[it.id])).join("")}</ul></details>`;
+  // More news: click on a headline = its short summary right here (no redirect); about the company first.
+  // Links to whole articles on the open web are a separate, collapsed list.
+  const used = new Set(sum.map(x => x.id));
+  const more = s.items.map((it, k) => ({ it, t: s.titles[k], sc: relScore(current, it.title, "", it) })).filter(x => !used.has(x.it.id) && x.sc > -2)
+    .sort((a, b) => (b.sc >= 4) - (a.sc >= 4) || b.it.published - a.it.published).slice(0, 6);
+  const listHtml = (more.length ? `<details class="more" ${openState.nm ? "open" : ""}><summary>Další zprávy (${more.length}) – klikni pro shrnutí</summary>
+      <ul class="nws">${more.map(x => newsLi(x.it, x.t, newsOpen[x.it.id])).join("")}</ul></details>` : "")
+    + (arts.length ? `<details class="more"><summary>Celé články na webu (${Math.min(7, arts.length)})</summary><ul class="nws">${arts.slice(0, 7).map((a, k) => artLi(a, s.artTitles[k])).join("")}</ul>
+       <p class="xnote" style="margin:4px 0 0">Klik otevře původní článek. 🔒 = placený web.</p></details>` : "");
   return `<details class="fbox" data-fb="n" ${openState.n !== false ? "open" : ""}><summary>Zprávy <small style="font-weight:400;color:var(--muted)">· ${ago(newest)}</small></summary>
     ${why}${listHtml}${newsCs ? `<p class="xnote" style="margin:4px 0 0">Strojový překlad z angličtiny.</p>` : ""}</details>`;
 });
@@ -1934,13 +1938,14 @@ function openNews(){
           return { ...x, items, arts, sd, err: err === 2 };
         }));
         if (rows.every(r => r.err)) throw 0; // nothing loaded at all → show the error, not "no news"
-        const tr = await trMany(rows.flatMap(r => [r.sd, ...(r.arts.length ? r.arts : r.items).map(i => i.title)]));
+        // Headlines with summaries on click (TradingView) – web articles only when there are none
+        const tr = await trMany(rows.flatMap(r => [r.sd, ...(r.items.length ? r.items : r.arts).map(i => i.title)]));
         let k = 0;
-        draw(`<p class="xnote" style="margin-top:0">Akcie z tvých seznamů a portfolií, které se dnes hýbou o 2 % a víc. Shrnutí od TradingView, články vedou na původní weby (🔒 = placené).</p>` + rows.map(r => {
-          const sd = tr[k++], list = r.arts.length ? r.arts : r.items, titles = list.map(() => tr[k++]);
+        draw(`<p class="xnote" style="margin-top:0">Akcie z tvých seznamů a portfolií, které se dnes hýbou o 2 % a víc. Klikni na titulek pro krátké shrnutí zprávy.</p>` + rows.map(r => {
+          const sd = tr[k++], list = r.items.length ? r.items : r.arts, titles = list.map(() => tr[k++]);
           return `<div class="mover"><div class="top" data-go="${esc(r.s)}">${logoHtml(r.s)}<b>${esc(symOf(r.s)[1])}</b><span class="${cls(r.q.change)}">${sign(r.q.change)} %</span><small style="color:var(--muted)">${esc(r.q.description || "")}</small></div>
             ${r.sd ? `<div class="why" style="margin-top:6px">${esc(sd)}</div>` : list.length ? "" : `<p class="xnote">Žádná čerstvá zpráva – pohyb může být součástí širšího trhu nebo sektoru.</p>`}
-            ${list.length ? `<ul class="nws">${r.arts.length ? r.arts.map((a, j) => artLi(a, titles[j])).join("") : r.items.map((it, j) => newsLi(it, titles[j], newsOpen[it.id])).join("")}</ul>` : ""}</div>`;
+            ${list.length ? `<ul class="nws">${r.items.length ? r.items.map((it, j) => newsLi(it, titles[j], newsOpen[it.id])).join("") : r.arts.map((a, j) => artLi(a, titles[j])).join("")}</ul>` : ""}</div>`;
         }).join(""));
       } else {
         const items = (await newsList("category=" + newsTab)).slice(0, 30);
