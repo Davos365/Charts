@@ -1770,11 +1770,30 @@ async function trMany(arr){
 }
 const ago = ts => { const m = Math.round((Date.now() / 1000 - ts) / 60);
   return m < 60 ? `před ${Math.max(1, m)} min` : m < 24 * 60 ? `před ${Math.round(m / 60)} h` : new Date(ts * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" }); };
-const storyUrl = it => "https://www.tradingview.com" + (it.storyPath || "/news/");
+const storyUrl = it => it.link || "https://www.tradingview.com" + (it.storyPath || "/news/");
 function newsLi(it, title, open){
   const src = it.source || (it.provider && it.provider.name) || "";
-  return `<li><div class="h" data-nid="${esc(it.id)}">${esc(title)}</div><div class="m">${ago(it.published)}${src ? " · " + esc(src) : ""}</div>
-    ${open ? `<div class="sd">${open === true ? "Načítám…" : esc(open)}</div><a href="${esc(storyUrl(it))}" target="_blank" rel="noopener">Celý článek na TradingView ↗</a>` : ""}</li>`;
+  return `<li><div class="h" data-nid="${esc(it.id)}">${it.pay ? '<span title="Celý článek je placený">🔒 </span>' : ""}${esc(title)}</div><div class="m">${ago(it.published)}${src ? " · " + esc(src) : ""}</div>
+    ${open ? `<div class="sd">${open === true ? "Načítám…" : esc(open)}</div><a href="${esc(storyUrl(it))}" target="_blank" rel="noopener">Celý článek ↗</a>` : ""}</li>`;
+}
+// Summary of a Yahoo Finance article: the first paragraphs of the page (or its description)
+const ySumCache = {};
+async function yahooSummary(link){
+  if (link in ySumCache) return ySumCache[link];
+  let out = "";
+  try {
+    if (!/^https:\/\/finance\.yahoo\.com\//.test(link)) return "";
+    const r = await nf(link); if (!r.ok) return ySumCache[link] = "";
+    const doc = new DOMParser().parseFromString(await r.text(), "text/html");
+    const desc = (doc.querySelector('meta[name="description"], meta[property="og:description"]') || {}).content || "";
+    const ps = [...doc.querySelectorAll("article p, .caas-body p, .atoms-wrapper p, .body p")].map(p => p.textContent.replace(/\s+/g, " ").trim())
+      .filter(t => t.length > 70 && !/^(Story continues|Read more|Click here|Sign up|Related:|Also read|This article)/i.test(t));
+    let body = ""; for (const p of ps){ if (body.length > 380) break; body += (body ? " " : "") + p; }
+    if (body.length > 520) body = body.slice(0, 500).replace(/\s+\S*$/, "") + "…";
+    out = (body.length > desc.length ? body : desc).replace(/\s*\($/, "").trim();
+    if (out && !/[.!?…"”)]$/.test(out)) out += "…"; // Yahoo cuts some descriptions mid-sentence
+  } catch {}
+  return ySumCache[link] = out;
 }
 // Expanded headline → its short description (translated)
 const newsOpen = {}; // id -> true (loading) | text
@@ -1782,8 +1801,21 @@ const newsById = {};
 async function toggleNews(id, rerender){
   if (newsOpen[id]){ delete newsOpen[id]; rerender(); return; }
   newsOpen[id] = true; rerender();
-  const sd = await story(id), [t] = await trMany([sd || "Shrnutí není k dispozici – otevři celý článek."]);
+  const it = newsById[id] || {};
+  const sd = id.startsWith("y:") ? await yahooSummary(it.link) : await story(id);
+  const [t] = await trMany([sd || "Shrnutí není k dispozici – otevři celý článek."]);
   if (newsOpen[id]) { newsOpen[id] = t; rerender(); }
+}
+// TradingView headlines + Yahoo articles in one list: about the company first, then newest; duplicates dropped
+function mergeNews(sym, tv, arts, skip = new Set()){
+  const seen = new Set(), out = [];
+  const all = [...tv.map(it => ({ it, t: it.title })), ...arts.map(a => { const it = { ...a, id: "y:" + a.link }; newsById[it.id] = it; return { it, t: a.title }; })];
+  for (const x of all){
+    if (skip.has(x.it.id)) continue;
+    const k = x.t.toLowerCase().replace(/[^a-z0-9]/g, "").slice(0, 40); if (seen.has(k)) continue; seen.add(k);
+    x.sc = relScore(sym, x.t, "", x.it); if (x.sc <= -2) continue; out.push(x);
+  }
+  return out.sort((a, b) => (b.sc >= 4) - (a.sc >= 4) || b.it.published - a.it.published);
 }
 // --- readable articles from the open web: Google News + Yahoo Finance (links to the original sites) ---
 const PAY_HOST = /(wsj\.com|barrons\.com|bloomberg\.com|ft\.com|nytimes\.com|economist\.com|investors\.com|washingtonpost\.com|businessinsider\.com|theinformation\.com|thetimes\.|telegraph\.co\.uk|handelsblatt|nikkei\.com)/i;
@@ -1888,13 +1920,11 @@ HOOKS.infoExtra.push(q => {
   const newest = Math.max(...arts.map(a => a.published), ...s.items.map(i => i.published));
   // More news: click on a headline = its short summary right here (no redirect); about the company first.
   // Links to whole articles on the open web are a separate, collapsed list.
-  const used = new Set(sum.map(x => x.id));
-  const more = s.items.map((it, k) => ({ it, t: s.titles[k], sc: relScore(current, it.title, "", it) })).filter(x => !used.has(x.it.id) && x.sc > -2)
-    .sort((a, b) => (b.sc >= 4) - (a.sc >= 4) || b.it.published - a.it.published).slice(0, 6);
-  const listHtml = (more.length ? `<details class="more" ${openState.nm ? "open" : ""}><summary>Další zprávy (${more.length}) – klikni pro shrnutí</summary>
-      <ul class="nws">${more.map(x => newsLi(x.it, x.t, newsOpen[x.it.id])).join("")}</ul></details>` : "")
-    + (arts.length ? `<details class="more"><summary>Celé články na webu (${Math.min(7, arts.length)})</summary><ul class="nws">${arts.slice(0, 7).map((a, k) => artLi(a, s.artTitles[k])).join("")}</ul>
-       <p class="xnote" style="margin:4px 0 0">Klik otevře původní článek. 🔒 = placený web.</p></details>` : "");
+  // TradingView + Yahoo in one list, translated titles kept by id
+  const trT = {}; s.items.forEach((it, k) => trT[it.id] = s.titles[k]); arts.forEach((a, k) => trT["y:" + a.link] = s.artTitles[k]);
+  const more = mergeNews(current, s.items, arts, new Set(sum.map(x => x.id))).slice(0, 8);
+  const listHtml = more.length ? `<details class="more" ${openState.nm ? "open" : ""}><summary>Další zprávy (${more.length}) – klikni pro shrnutí</summary>
+      <ul class="nws">${more.map(x => newsLi(x.it, trT[x.it.id] || x.t, newsOpen[x.it.id])).join("")}</ul></details>` : "";
   return `<details class="fbox" data-fb="n" ${openState.n !== false ? "open" : ""}><summary>Zprávy <small style="font-weight:400;color:var(--muted)">· ${ago(newest)}</small></summary>
     ${why}${listHtml}${newsCs ? `<p class="xnote" style="margin:4px 0 0">Strojový překlad z angličtiny.</p>` : ""}</details>`;
 });
@@ -1928,24 +1958,23 @@ function openNews(){
           const [tv, ar] = await Promise.all([
             newsList("symbol=" + encodeURIComponent(x.s)).catch(() => { err++; return []; }),
             articles(x.s).catch(() => { err++; return []; })]);
-          // Stories about this company first (name/ticker in the title), roundups out
-          const items = tv.filter(i => Date.now() / 1000 - i.published < 3 * 86400 && relScore(x.s, i.title, "", i) > -2)
-            .sort((a, c) => (relScore(x.s, c.title, "", c) >= 4) - (relScore(x.s, a.title, "", a) >= 4) || c.published - a.published).slice(0, 3);
-          items.forEach(i => newsById[i.id] = i);
-          let sd = "";
-          for (const it of items.slice(0, 3)){ const t = await story(it.id); if (t && relScore(x.s, it.title, t, it) >= 2){ sd = t; break; } }
-          const arts = ar.filter(a => Date.now() / 1000 - a.published < 3 * 86400).slice(0, 3);
-          return { ...x, items, arts, sd, err: err === 2 };
+          // TradingView + Yahoo merged, about the company first; the summary from the best TradingView story
+          const fresh = tv.filter(i => Date.now() / 1000 - i.published < 3 * 86400);
+          const all = mergeNews(x.s, fresh, ar.filter(a => Date.now() / 1000 - a.published < 3 * 86400));
+          all.forEach(y => newsById[y.it.id] = y.it);
+          let sd = "", sdId = "";
+          for (const y of all.filter(y => !y.it.id.startsWith("y:")).slice(0, 3)){ const t = await story(y.it.id); if (t && relScore(x.s, y.t, t, y.it) >= 2){ sd = t; sdId = y.it.id; break; } }
+          const list = all.filter(y => y.it.id !== sdId).slice(0, 4).map(y => y.it);
+          return { ...x, list, sd, err: err === 2 };
         }));
         if (rows.every(r => r.err)) throw 0; // nothing loaded at all → show the error, not "no news"
-        // Headlines with summaries on click (TradingView) – web articles only when there are none
-        const tr = await trMany(rows.flatMap(r => [r.sd, ...(r.items.length ? r.items : r.arts).map(i => i.title)]));
+        const tr = await trMany(rows.flatMap(r => [r.sd, ...r.list.map(i => i.title)]));
         let k = 0;
         draw(`<p class="xnote" style="margin-top:0">Akcie z tvých seznamů a portfolií, které se dnes hýbou o 2 % a víc. Klikni na titulek pro krátké shrnutí zprávy.</p>` + rows.map(r => {
-          const sd = tr[k++], list = r.items.length ? r.items : r.arts, titles = list.map(() => tr[k++]);
+          const sd = tr[k++], list = r.list, titles = list.map(() => tr[k++]);
           return `<div class="mover"><div class="top" data-go="${esc(r.s)}">${logoHtml(r.s)}<b>${esc(symOf(r.s)[1])}</b><span class="${cls(r.q.change)}">${sign(r.q.change)} %</span><small style="color:var(--muted)">${esc(r.q.description || "")}</small></div>
             ${r.sd ? `<div class="why" style="margin-top:6px">${esc(sd)}</div>` : list.length ? "" : `<p class="xnote">Žádná čerstvá zpráva – pohyb může být součástí širšího trhu nebo sektoru.</p>`}
-            ${list.length ? `<ul class="nws">${r.items.length ? r.items.map((it, j) => newsLi(it, titles[j], newsOpen[it.id])).join("") : r.arts.map((a, j) => artLi(a, titles[j])).join("")}</ul>` : ""}</div>`;
+            ${list.length ? `<ul class="nws">${list.map((it, j) => newsLi(it, titles[j], newsOpen[it.id])).join("")}</ul>` : ""}</div>`;
         }).join(""));
       } else {
         const items = (await newsList("category=" + newsTab)).slice(0, 30);

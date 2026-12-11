@@ -1,7 +1,7 @@
-// Cloudflare Worker – proxy for the Charts app's news (TradingView news, Google News, Yahoo Finance news).
+// Cloudflare Worker – proxy for the Charts app's news (TradingView news, Google News, Yahoo Finance news + article pages for summaries).
 // The browser can't read these from davos365.github.io directly (CORS), so the app asks this worker.
 // Only GET requests to these news hosts are passed through; nothing else.
-const ALLOW = ["news-headlines.tradingview.com", "news-mediator.tradingview.com", "news.google.com", "query1.finance.yahoo.com", "query2.finance.yahoo.com"];
+const ALLOW = ["news-headlines.tradingview.com", "news-mediator.tradingview.com", "news.google.com", "query1.finance.yahoo.com", "query2.finance.yahoo.com", "finance.yahoo.com"];
 const ORIGINS = ["https://davos365.github.io", "http://localhost:8767"];
 
 export default {
