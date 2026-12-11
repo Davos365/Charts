@@ -487,15 +487,53 @@ HOOKS.infoExtra.push(q => {
   const soon = days >= 0 && days <= 7;
   return `<div class="xpos" style="${soon ? "border-color:#e0b84a" : ""}">📅 Výsledky: <b>${dfmt(q.earnings_release_next_date)}</b> (${days >= 0 ? "za " + days + " " + (days === 1 ? "den" : days < 5 ? "dny" : "dní") : "proběhly"})${q.earnings_release_date ? `<br><span style="color:var(--muted)">Minule: ${dfmt(q.earnings_release_date)}</span>` : ""}</div>`;
 });
+// Price reaction to past results (daily candles). TradingView gives only the latest release date, so for older
+// quarters the reaction day is the highest-volume day around each ~91-day step back (an estimate).
+const earnReact = {}; // sym -> [{ i, time, move, gap, exact }]
+function calcEarnReact(){
+  const q = quotes[current]; if (!q || !q.earnings_release_date || interval !== "1day" || bars.length < 30) return earnReact[current] || null;
+  const vAvg = i => { let s = 0, n = 0; for (let k = Math.max(0, i - 25); k < i - 3; k++){ s += bars[k].volume; n++; } return n ? s / n : 0; };
+  const out = [], used = new Set();
+  for (let k = 0; k < 8; k++){
+    const c = q.earnings_release_date - k * 91.3 * 86400, w = k ? 12 : 2; // ±12 days for estimates; the latest is exact (that day or the next)
+    let best = -1;
+    for (let i = 1; i < bars.length; i++){
+      const t = bars[i].t, ok = k ? Math.abs(t - c) <= w * 86400 : t >= c - 43200 && t <= c + w * 86400;
+      if (ok && !used.has(i) && (best < 0 || bars[i].volume > bars[best].volume)) best = i;
+    }
+    if (best < 1) break;
+    if (k && bars[best].volume < 1.4 * vAvg(best)) continue; // no clear volume spike → don't guess
+    used.add(best);
+    const b = bars[best], p = bars[best - 1].close;
+    out.push({ i: best, time: b.time, move: (b.close / p - 1) * 100, gap: (b.open / p - 1) * 100, exact: !k });
+  }
+  return earnReact[current] = out;
+}
 let earnMarkers = null, earnSeries = null;
 function earnMark(){
   if (earnSeries !== mainSeries){ earnMarkers = null; earnSeries = mainSeries; }
   const q = quotes[current]; if (!q || !q.earnings_release_date || !mainSeries || !LC.createSeriesMarkers || !bars.length) return;
-  const i = bars.findIndex(b => b.t >= q.earnings_release_date - 86400 * 0.5);
-  if (i < 0) return;
-  const m = [{ time: bars[i].time, position:"belowBar", shape:"circle", color:"#e0b84a", text:"E", size:1 }];
+  let m;
+  const before = JSON.stringify(earnReact[current] || null), R = calcEarnReact();
+  if (JSON.stringify(R || null) !== before) renderInfo(); // card section "Reakce na výsledky"
+  if (interval === "1day" && R && R.length){
+    m = R.slice().reverse().map(r => ({ time: r.time, position: r.move >= 0 ? "aboveBar" : "belowBar", shape:"circle", color:"#e0b84a", text:`E ${r.move >= 0 ? "+" : ""}${r.move.toFixed(1).replace(".", ",")} %`, size:1 }));
+  } else {
+    const i = bars.findIndex(b => b.t >= q.earnings_release_date - 86400 * 0.5);
+    if (i < 0) return;
+    m = [{ time: bars[i].time, position:"belowBar", shape:"circle", color:"#e0b84a", text:"E", size:1 }];
+  }
   if (earnMarkers) earnMarkers.setMarkers(m); else earnMarkers = LC.createSeriesMarkers(mainSeries, m);
 }
+HOOKS.infoExtra.push(() => {
+  const R = earnReact[current]; if (!R || R.length < 2) return "";
+  const avg = R.reduce((a, r) => a + Math.abs(r.move), 0) / R.length, up = R.filter(r => r.move > 0).length;
+  const q = quotes[current], px = q && q.close;
+  return `<div class="xpos">📈 <b>Reakce na výsledky</b> <small style="color:var(--muted)">(posledních ${R.length})</small><br>
+    Průměrný pohyb v den reakce: <b>±${fmt(avg, 1)} %</b>${px ? ` <small style="color:var(--muted)">≈ ±${fmt(px * avg / 100)} ${esc(q.currency || "")}</small>` : ""} · nahoru ${up}× z ${R.length}<br>
+    <span style="font-variant-numeric:tabular-nums">${R.map(r => `<span class="${cls(r.move)}" title="${esc(String(r.time))} · gap ${sign(r.gap)} %${r.exact ? "" : " · den odhadnut podle objemu"}">${sign(r.move)} %</span>`).join(" · ")}</span>
+    <br><small style="color:var(--muted)">Od nejnovějších. Starší dny odhadnuty podle objemu (TradingView neuvádí jejich data).</small></div>`;
+});
 HOOKS.afterDraw.push(earnMark);
 HOOKS.overlay.push((W, H) => {
   const q = quotes[current]; if (!q || !q.earnings_release_next_date || !chart || !bars.length) return "";
@@ -574,8 +612,26 @@ async function notify(title, body){
     try { const reg = await navigator.serviceWorker.getRegistration(); if (reg && reg.showNotification) await reg.showNotification(title, { body, icon:"icons/icon-192.png", tag:title + body }); else new Notification(title, { body, icon:"icons/icon-192.png" }); } catch {}
   }
 }
+// Zone alert (box): price range of the drawn rectangle
+const ZONE_TYPES = ["rect"];
+function zoneRange(a){
+  const d = store.get("draw:" + a.sym, []).find(x => x.id === a.drawingId); if (!d || !d.pts || d.pts.length < 2) return null;
+  return [Math.min(d.pts[0].p, d.pts[1].p), Math.max(d.pts[0].p, d.pts[1].p)];
+}
+const inZone = (z, px) => px >= z[0] && px <= z[1];
+// Re-arm: outside the zone → wait for entry, inside → wait for exit
+const armZone = (a, z, px) => { a.dir = px != null && inZone(z, px) ? "out" : "in"; };
+const zoneTxt = (a, z) => `${a.dir === "in" ? "vstup do zóny" : "opuštění zóny"} ${z ? fmt(z[0]) + " – " + fmt(z[1]) : "–"}`;
 function addAlert(a){
-  const q = quotes[a.sym], lvl = a.kind === "line" ? lineLevel(a) : a.price;
+  const q = quotes[a.sym];
+  if (a.kind === "zone"){
+    const z = zoneRange(a); if (!z){ alert("Box se nepodařilo najít."); return; }
+    armZone(a, z, q && q.close);
+    a.id = Date.now(); a.active = true; alerts.push(a); saveAlerts(); askNotify();
+    toast(`🔔 Alert nastaven: <b>${esc(symOf(a.sym)[1])}</b> – ${zoneTxt(a, z)}`, 5000);
+    return;
+  }
+  const lvl = a.kind === "line" ? lineLevel(a) : a.price;
   if (lvl == null){ alert("Pro tuhle čáru teď nejde určit cenu."); return; }
   a.dir = q && q.close != null ? (lvl >= q.close ? "above" : "below") : "above";
   a.id = Date.now(); a.active = true; alerts.push(a); saveAlerts(); askNotify();
@@ -586,6 +642,16 @@ function checkAlerts(){
   for (const a of alerts){
     if (!a.active) continue;
     const q = quotes[a.sym]; if (!q || q.close == null) continue;
+    if (a.kind === "zone"){
+      const z = zoneRange(a); if (!z) continue;
+      const inside = inZone(z, q.close);
+      if ((a.dir === "in" && inside) || (a.dir === "out" && !inside)){
+        a.active = false; a.hit = Date.now(); a.hitPrice = q.close; changed = true;
+        const how = a.dir === "in" ? "vstoupila do zóny" : q.close > z[1] ? "opustila zónu nahoru" : "opustila zónu dolů";
+        notify(`${symOf(a.sym)[1]} ${how} ${fmt(z[0])} – ${fmt(z[1])}`, `Cena ${fmt(q.close)}${a.note ? " · " + a.note : ""} (box v grafu)`);
+      }
+      continue;
+    }
     const lvl = lineLevel(a); if (lvl == null) continue;
     if ((a.dir === "above" && q.close >= lvl) || (a.dir === "below" && q.close <= lvl)){
       a.active = false; a.hit = Date.now(); a.hitPrice = q.close; changed = true;
@@ -603,27 +669,43 @@ HOOKS.itemMenu.push((p, full) => popBtn(p, "🔔 Alert na cenu…", () => {
 // Bell button in the selected-drawing bar for line drawings
 const bell = el("button", { className:"btn", title:"Alert, když cena protne tuto čáru" }, "🔔");
 $("selBar").insertBefore(bell, $("selDel"));
-bell.onclick = () => { const d = drawings.find(x => x.id === selected); if (d) addAlert({ sym: current, kind:"line", drawingId: d.id }); };
+bell.onclick = () => { const d = drawings.find(x => x.id === selected); if (!d) return;
+  if (ZONE_TYPES.includes(d.type)){
+    const old = alerts.find(a => a.active && a.kind === "zone" && a.sym === current && a.drawingId === d.id);
+    if (old){ if (confirm("Na tomhle boxu už alert je. Zrušit ho?")){ alerts = alerts.filter(a => a !== old); saveAlerts(); updateSelBar(); toast("🔕 Alert na box zrušen.", 2500); } return; }
+    saveDrawings(); addAlert({ sym: current, kind:"zone", drawingId: d.id }); updateSelBar(); return;
+  }
+  addAlert({ sym: current, kind:"line", drawingId: d.id }); };
 const origUpd = updateSelBar;
-updateSelBar = function(){ origUpd(); const d = drawings.find(x => x.id === selected); bell.style.display = d && LINE_TYPES.includes(d.type) ? "" : "none"; };
+updateSelBar = function(){ origUpd(); const d = drawings.find(x => x.id === selected);
+  const zone = d && ZONE_TYPES.includes(d.type), on = zone && alerts.some(a => a.active && a.kind === "zone" && a.sym === current && a.drawingId === d.id);
+  bell.style.display = d && (LINE_TYPES.includes(d.type) || zone) ? "" : "none";
+  bell.title = zone ? (on ? "Alert na box je zapnutý – klikni pro zrušení" : "Alert, když cena vstoupí do boxu / opustí ho") : "Alert, když cena protne tuto čáru";
+  bell.classList.toggle("on", !!on); };
 // Show active price alerts on the chart
 HOOKS.overlay.push((W, H) => {
   let s = "";
   for (const a of alerts){ if (!a.active || a.sym !== current || a.kind !== "price") continue;
     const y = Y(a.price); if (y == null || y < 0 || y > H) continue;
     s += `<line x1="0" y1="${y}" x2="${W}" y2="${y}" stroke="#ff9800" stroke-opacity=".8" stroke-dasharray="6 4"/><text x="${W - 70}" y="${y - 4}" fill="#ff9800" font-size="11" text-anchor="end" font-family="system-ui,sans-serif">🔔 ${fmt(a.price)}</text>`; }
+  // 🔔 in the corner of boxes that have a zone alert
+  for (const a of alerts){ if (!a.active || a.sym !== current || a.kind !== "zone") continue;
+    const d = drawings.find(x => x.id === a.drawingId); if (!d || d.pts.length < 2) continue;
+    const P = d.pts.map(toXY); if (P.some(p => p[0] == null || p[1] == null)) continue;
+    const x = Math.max(4, Math.min(P[0][0], P[1][0]) + 4), y = Math.min(P[0][1], P[1][1]) + 13; if (y < 0 || y > H) continue;
+    s += `<text x="${x}" y="${y}" font-size="11" font-family="system-ui,sans-serif">🔔</text>`; }
   return s;
 });
 function openAlerts(){
   modal("Alerty", (b, re) => {
     const perm = "Notification" in window ? Notification.permission : "unsupported";
     b.innerHTML = `<div class="xrow"><input id="as" placeholder="Symbol" value="${esc(current)}" style="width:150px;text-transform:uppercase"><input id="ap" type="number" step="any" placeholder="Cena" style="width:120px"><input id="an" placeholder="Poznámka (nepovinné)" style="flex:1;min-width:120px"><button class="primary" id="aa">Přidat</button></div>
-      <p class="xnote">Alert na čáru: vyber v grafu horizontální nebo trendovou čáru a klikni na 🔔. Upozornění přijde, když cena protne úroveň (kontrola každou minutu, ceny zpožděné ~15 min).<br>
+      <p class="xnote">Alert na čáru nebo box: vyber v grafu čáru (upozorní při protnutí) nebo box (upozorní při vstupu do zóny, resp. opuštění, když už cena v zóně je) a klikni na 🔔. Kontrola každou minutu; ceny zpožděné ~15 min, u právě otevřené americké akcie během seance živě.<br>
       ⚠️ Funguje jen při otevřené aplikaci (může být na pozadí). Při úplně zavřené aplikaci by bylo potřeba vlastní server.</p>
       <div class="xrow">${perm === "granted" ? "✅ Oznámení povolena" : perm === "denied" ? "🚫 Oznámení jsou v prohlížeči zakázaná – povol je v nastavení webu." : perm === "unsupported" ? "Tento prohlížeč oznámení nepodporuje (na iPhonu fungují jen v aplikaci přidané na plochu, iOS 16.4+)." : '<button class="xbtn" id="aperm">Povolit oznámení</button>'}</div>
       <table class="xt"><thead><tr><th>Symbol</th><th>Podmínka</th><th>Stav</th><th></th></tr></thead><tbody>
-      ${alerts.slice().reverse().map(a => { const lvl = lineLevel(a); return `<tr><td><b>${esc(symOf(a.sym)[1])}</b>${a.note ? `<br><small style="color:var(--muted)">${esc(a.note)}</small>` : ""}</td>
-        <td>${a.kind === "line" ? "čára " : ""}${a.dir === "above" ? "≥" : "≤"} ${lvl != null ? fmt(lvl) : "–"}</td>
+      ${alerts.slice().reverse().map(a => { const lvl = a.kind === "zone" ? null : lineLevel(a); return `<tr><td><b>${esc(symOf(a.sym)[1])}</b>${a.note ? `<br><small style="color:var(--muted)">${esc(a.note)}</small>` : ""}</td>
+        <td>${a.kind === "zone" ? "box: " + zoneTxt(a, zoneRange(a)) : `${a.kind === "line" ? "čára " : ""}${a.dir === "above" ? "≥" : "≤"} ${lvl != null ? fmt(lvl) : "–"}`}</td>
         <td>${a.active ? "čeká" : `<span class="up">spuštěn ${new Date(a.hit).toLocaleString("cs-CZ")}</span>`}</td>
         <td>${!a.active ? `<button class="xbtn" data-re="${a.id}">Znovu</button> ` : ""}<button class="xbtn danger" data-del="${a.id}">×</button></td></tr>`; }).join("") || '<tr><td colspan="4" class="xnote">Žádné alerty.</td></tr>'}
       </tbody></table>`;
@@ -632,7 +714,9 @@ function openAlerts(){
       addAlert({ sym:s, kind:"price", price, note: b.querySelector("#an").value.trim() }); loadQuotes(); re(); };
     const pb = b.querySelector("#aperm"); if (pb) pb.onclick = async () => { await askNotify(); re(); };
     b.querySelectorAll("[data-del]").forEach(x => x.onclick = () => { alerts = alerts.filter(a => String(a.id) !== x.dataset.del); saveAlerts(); re(); });
-    b.querySelectorAll("[data-re]").forEach(x => x.onclick = () => { const a = alerts.find(a => String(a.id) === x.dataset.re); const q = quotes[a.sym], lvl = lineLevel(a); if (q && lvl != null) a.dir = lvl >= q.close ? "above" : "below"; a.active = true; saveAlerts(); re(); });
+    b.querySelectorAll("[data-re]").forEach(x => x.onclick = () => { const a = alerts.find(a => String(a.id) === x.dataset.re); const q = quotes[a.sym];
+      if (a.kind === "zone"){ const z = zoneRange(a); if (z) armZone(a, z, q && q.close); a.active = true; saveAlerts(); re(); return; }
+      const lvl = lineLevel(a); if (q && lvl != null) a.dir = lvl >= q.close ? "above" : "below"; a.active = true; saveAlerts(); re(); });
   }, true);
 }
 topBtn("alert", "Alerty", "Cenové alerty", openAlerts);
@@ -1548,6 +1632,58 @@ HOOKS.infoExtra.push(() => {
     ${next ? `<p class="xnote" style="margin:6px 0 0">Příští (${esc(next.FiscalPeriod)}): odhad EPS <b>${fmt(next.Estimate)}</b>${nextR && nextR.Estimate ? ` · tržby <b>${bigNum(nextR.Estimate)}</b>` : ""}${rep.length && next.Estimate != null ? ` <small>(${sign(surp(next.Estimate, rep[rep.length - 1].Actual))} % vs. minulé Q)</small>` : ""}</p>` : ""}
   </details>`;
 });
+
+// =====================================================================
+// 20) TWELVE DATA CREDITS – today's usage next to the clock (asking costs no credits)
+// =====================================================================
+const credEl = el("span", { id:"credits", className:"cred", title:"Kredity Twelve Data dnes (bezplatně 800 za den, 8 za minutu)" });
+$("clock").before(credEl);
+css.textContent += `.cred { font-size:11px; color:var(--muted); margin-right:10px; font-variant-numeric:tabular-nums; cursor:default; white-space:nowrap; }
+  .cred.warn { color:#e0b84a; } .cred.bad { color:var(--down); font-weight:600; }`;
+let credAt = 0;
+async function loadCredits(force){
+  if (!apiKey || apiKey === "demo"){ credEl.textContent = ""; return; }
+  if (document.hidden || (!force && Date.now() - credAt < 4.5 * 60e3)) return;
+  credAt = Date.now();
+  try {
+    const j = await (await fetch("https://api.twelvedata.com/api_usage?apikey=" + encodeURIComponent(apiKey))).json();
+    if (j.daily_usage == null) return;
+    const used = j.daily_usage, lim = j.plan_daily_limit || 800, r = used / lim;
+    credEl.textContent = `TD ${used}/${lim}`;
+    credEl.title = `Kredity Twelve Data: dnes ${used} z ${lim}, tuto minutu ${j.current_usage ?? "?"} z ${j.plan_limit ?? 8}. Den se nuluje o půlnoci UTC (1:00 našeho času).`;
+    credEl.className = "cred" + (r >= 0.9 ? " bad" : r >= 0.75 ? " warn" : "");
+    const day = new Date().toISOString().slice(0, 10), told = store.get("credTold", "");
+    if (r >= 0.75 && told !== day){ store.set("credTold", day); toast(`⚠️ Twelve Data: dnes už ${used} z ${lim} kreditů. Po vyčerpání se grafy ukážou přes TradingView.`, 12000); }
+  } catch {}
+}
+setInterval(loadCredits, 60e3); setTimeout(() => loadCredits(true), 5000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) loadCredits(); });
+
+// =====================================================================
+// 21) DAILY SUMMARY – after the US close, one notification per day with each portfolio's day
+// =====================================================================
+function daySummary(test){
+  const { dow, min } = nyNow();
+  if (!test && (dow < 1 || dow > 5 || min < 965)) return; // weekdays from 16:05 New York (22:05 here)
+  const day = nyDate(); if (!test && store.get("daySumTold", "") === day) return;
+  const syms = heldSyms(); if (!syms.length || !usdczk()) return;
+  if (syms.some(s => !quotes[s] || quotes[s].close == null)) return; // wait until every price is in
+  if (!test && syms.every(s => !quotes[s].change)) return; // holiday: nothing moved
+  const parts = pfNames().map(n => {
+    const ps = Object.keys(portfolios[n]).map(s => posOf(s, [n])).filter(p => p && p.valueCZK != null && p.dayCZK != null);
+    if (!ps.length) return null;
+    const val = ps.reduce((a, p) => a + p.valueCZK, 0), d = ps.reduce((a, p) => a + p.dayCZK, 0), base = val - d;
+    return `${n} ${sign(base ? d / base * 100 : 0)} % (${d >= 0 ? "+" : "−"}${czk(Math.abs(d))})`;
+  }).filter(Boolean);
+  if (!parts.length) return;
+  const mv = syms.map(s => ({ s, c: quotes[s].change })).filter(x => x.c != null).sort((a, b) => b.c - a.c);
+  const top = mv[0], flop = mv[mv.length - 1];
+  const body = top ? `Nejlepší ${symOf(top.s)[1]} ${sign(top.c)} % · nejhorší ${symOf(flop.s)[1]} ${sign(flop.c)} %` : "";
+  if (!test) store.set("daySumTold", day);
+  notify("📊 Den na burze: " + parts.join(" · "), body);
+}
+HOOKS.afterQuotes.push(() => daySummary());
+window.daySummary = () => daySummary(true); // manual preview (console)
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();
