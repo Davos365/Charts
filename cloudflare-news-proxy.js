@@ -1,7 +1,7 @@
-// Cloudflare Worker – proxy for the Charts app's news (TradingView news headlines/stories).
-// The browser can't read TradingView news from davos365.github.io directly (CORS), so the app asks this worker.
-// Only GET requests to the TradingView news hosts are passed through; nothing else.
-const ALLOW = ["news-headlines.tradingview.com", "news-mediator.tradingview.com"];
+// Cloudflare Worker – proxy for the Charts app's news (TradingView news, Google News, Yahoo Finance news).
+// The browser can't read these from davos365.github.io directly (CORS), so the app asks this worker.
+// Only GET requests to these news hosts are passed through; nothing else.
+const ALLOW = ["news-headlines.tradingview.com", "news-mediator.tradingview.com", "news.google.com", "query1.finance.yahoo.com", "query2.finance.yahoo.com"];
 const ORIGINS = ["https://davos365.github.io", "http://localhost:8767"];
 
 export default {
@@ -21,7 +21,7 @@ export default {
     if (target.protocol !== "https:" || !ALLOW.includes(target.hostname)) return new Response("Forbidden", { status: 403, headers: cors });
 
     const r = await fetch(target.toString(), {
-      headers: { "User-Agent": "Mozilla/5.0", "Accept": "application/json" },
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130 Safari/537.36", "Accept": "application/json, application/xml, text/xml, */*" },
       cf: { cacheTtl: 120, cacheEverything: true },
     });
     return new Response(r.body, {
