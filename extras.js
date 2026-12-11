@@ -1782,9 +1782,14 @@ async function toggleNews(id, rerender){
 const PAY_HOST = /(wsj\.com|barrons\.com|bloomberg\.com|ft\.com|nytimes\.com|economist\.com|investors\.com|washingtonpost\.com|businessinsider\.com|theinformation\.com|thetimes\.|telegraph\.co\.uk|handelsblatt|nikkei\.com)/i;
 const PAY_SRC = /^(The Wall Street Journal|WSJ|Barron'?s|Barrons\.com|Bloomberg|Financial Times|The New York Times|The Economist|Investor's Business Daily|Business Insider|The Information|Nikkei)/i;
 const cleanName = d => String(d || "").replace(/\b(Class [A-Z]|Incorporated|Inc|Corporation|Corp|Company|Co|Holdings?|Group|Ltd|PLC|N\.?V|S\.?A|AG|SE|Sponsored ADR|ADR|Common Stock|Ordinary Shares|Registered Shares)\b\.?/gi, "").replace(/[,]/g, " ").replace(/\s+/g, " ").trim();
+// Google News blocks Cloudflare's servers (503) → after a failure don't ask again for a day (it only slows loading)
+let gDead = Date.now() - store.get("gNewsDead", 0) < 864e5;
 async function gNews(sym){
+  if (gDead) return null;
   const q = quotes[sym] || {}, t = symOf(sym)[1], name = cleanName(q.description) || t;
-  const x = await (await nf(`https://news.google.com/rss/search?q=${encodeURIComponent(`"${name}" stock when:7d`)}&hl=en-US&gl=US&ceid=US:en`)).text();
+  const r = await nf(`https://news.google.com/rss/search?q=${encodeURIComponent(`"${name}" stock when:7d`)}&hl=en-US&gl=US&ceid=US:en`);
+  if (!r.ok){ gDead = true; store.set("gNewsDead", Date.now()); return null; }
+  const x = await r.text();
   const doc = new DOMParser().parseFromString(x, "text/xml");
   return [...doc.querySelectorAll("item")].slice(0, 20).map(it => {
     const src = it.querySelector("source"), s = src ? src.textContent : "";
@@ -1794,7 +1799,11 @@ async function gNews(sym){
 }
 async function yNews(sym){
   const [ex, t] = symOf(sym); if (!US_EX.test(ex)) return []; // Yahoo uses other tickers abroad
-  const j = await (await nf(`https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(t)}&quotesCount=0&newsCount=12`)).json();
+  // query2 works from Cloudflare (query1 answers 403 there); query1 as a fallback
+  let r = await nf(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(t)}&quotesCount=0&newsCount=12`);
+  if (!r.ok) r = await nf(`https://query1.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(t)}&quotesCount=0&newsCount=12`);
+  if (!r.ok) throw 0;
+  const j = await r.json();
   return (j.news || []).filter(n => !n.relatedTickers || n.relatedTickers.includes(t)).map(n => ({ title: n.title, link: n.link, published: n.providerPublishTime, source: n.publisher || "Yahoo Finance", host: "" }));
 }
 const artCache = {};
