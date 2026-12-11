@@ -694,6 +694,7 @@ const loadTv = () => tvLoading || (tvLoading = new Promise((res, rej) => {
 // Where an equivalent is allowed, show that instead; otherwise offer a link to TradingView.
 const TV_ALT = {
   "TVC:VIX":"CAPITALCOM:VIX", "CBOE:VIX":"CAPITALCOM:VIX",
+  "TVC:USOIL":"CAPITALCOM:USOIL", "TVC:UKOIL":"CAPITALCOM:UKOIL", // WTI / Brent crude
   "SP:SPX":"FOREXCOM:SPXUSD",
   "TVC:US10Y":"FRED:DGS10", "TVC:US02Y":"FRED:DGS2",
   "ECONOMICS:USINTR":"FRED:FEDFUNDS",
