@@ -1313,9 +1313,9 @@ const R = {
     return o.ln(...p, ...q) + o.ln(p[0], p[1], p[0] + 60, p[1], 'stroke-dasharray="4 3"', o.c, 1) +
       `<path d="M${p[0] + r},${p[1]} A${r},${r} 0 0 ${ang > 0 ? 0 : 1} ${ex},${ey}" fill="none" stroke="${o.c}" stroke-width="1"/>` + o.tag(p[0] + r + 6, p[1] - 4, deg + "°"); },
   hline:o => { const y = o.P[0][1]; o.hitLine(0, y, o.W, y);
-    return o.ln(0, y, o.W, y) + `<rect x="${o.W - 64}" y="${y - 9}" width="62" height="18" rx="3" fill="${o.c}"/>` + o.tag(o.W - 33, y + 4, fmt(o.d.pts[0].p), "#0f1117", "middle"); },
+    return o.ln(0, y, o.W, y) + o.tag(o.W - 6, y - 4, fmt(o.d.pts[0].p), o.c, "end", 10); },
   hray:o => { const [x, y] = o.P[0]; o.hitLine(x, y, o.W, y);
-    return o.ln(x, y, o.W, y) + `<rect x="${o.W - 64}" y="${y - 9}" width="62" height="18" rx="3" fill="${o.c}"/>` + o.tag(o.W - 33, y + 4, fmt(o.d.pts[0].p), "#0f1117", "middle"); },
+    return o.ln(x, y, o.W, y) + o.tag(o.W - 6, y - 4, fmt(o.d.pts[0].p), o.c, "end", 10); },
   vline:o => { const x = o.P[0][0]; o.hitLine(x, 0, x, o.H); return o.ln(x, 0, x, o.H); },
   crossline:o => { const [x, y] = o.P[0]; o.hitLine(x, 0, x, o.H); o.hitLine(0, y, o.W, y); return o.ln(x, 0, x, o.H) + o.ln(0, y, o.W, y); },
 

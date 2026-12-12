@@ -697,13 +697,13 @@ HOOKS.overlay.push((W, H) => {
     const P = d.pts.map(toXY); if (P.some(p => p[0] == null || p[1] == null)) continue;
     const x = Math.max(4, Math.min(P[0][0], P[1][0]) + 4), y = Math.min(P[0][1], P[1][1]) + 13; if (y < 0 || y > H) continue;
     s += `<text x="${x}" y="${y}" font-size="11" font-family="system-ui,sans-serif">🔔</text>`; }
-  // 🔔 on lines that have an alert: left of the price tag, or at the right end of a segment
-  const done = new Set(), xMax = W - 84;
+  // 🔔 on lines that have an alert: left of the small price label, or at the right end of a segment
+  const done = new Set(), xMax = W - 24;
   for (const a of alerts){ if (!a.active || a.sym !== current || a.kind !== "line" || done.has(a.drawingId)) continue;
     const d = drawings.find(x => x.id === a.drawingId); if (!d) continue; done.add(a.drawingId);
     const P = d.pts.map(toXY); if (!P.length || P.some(p => p[0] == null || p[1] == null)) continue;
     let x, y;
-    if (d.type === "hline" || d.type === "hray"){ x = xMax; y = P[0][1]; }
+    if (d.type === "hline" || d.type === "hray"){ x = W - 22 - fmt(d.pts[0].p).length * 5.8; y = P[0][1]; }
     else { const [p, q] = P; if (!q) continue;
       const toRight = d.type === "extended" || (d.type === "ray" && q[0] >= p[0]);
       const L = d.type === "extended" ? 0 : d.type === "ray" && q[0] < p[0] ? 0 : Math.min(p[0], q[0]), R = toRight ? W : Math.max(p[0], q[0]);
