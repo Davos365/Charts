@@ -675,12 +675,15 @@ bell.onclick = () => { const d = drawings.find(x => x.id === selected); if (!d) 
     if (old){ if (confirm("Na tomhle boxu už alert je. Zrušit ho?")){ alerts = alerts.filter(a => a !== old); saveAlerts(); updateSelBar(); toast("🔕 Alert na box zrušen.", 2500); } return; }
     saveDrawings(); addAlert({ sym: current, kind:"zone", drawingId: d.id }); updateSelBar(); return;
   }
-  addAlert({ sym: current, kind:"line", drawingId: d.id }); };
+  // Same toggle for lines; removes every alert on this line (older versions could add duplicates)
+  const mine = a => a.active && a.kind === "line" && a.sym === current && a.drawingId === d.id;
+  if (alerts.some(mine)){ if (confirm("Na téhle čáře už alert je. Zrušit ho?")){ alerts = alerts.filter(a => !mine(a)); saveAlerts(); updateSelBar(); toast("🔕 Alert na čáru zrušen.", 2500); } return; }
+  saveDrawings(); addAlert({ sym: current, kind:"line", drawingId: d.id }); updateSelBar(); };
 const origUpd = updateSelBar;
 updateSelBar = function(){ origUpd(); const d = drawings.find(x => x.id === selected);
-  const zone = d && ZONE_TYPES.includes(d.type), on = zone && alerts.some(a => a.active && a.kind === "zone" && a.sym === current && a.drawingId === d.id);
+  const zone = d && ZONE_TYPES.includes(d.type), on = d && alerts.some(a => a.active && a.kind === (zone ? "zone" : "line") && a.sym === current && a.drawingId === d.id);
   bell.style.display = d && (LINE_TYPES.includes(d.type) || zone) ? "" : "none";
-  bell.title = zone ? (on ? "Alert na box je zapnutý – klikni pro zrušení" : "Alert, když cena vstoupí do boxu / opustí ho") : "Alert, když cena protne tuto čáru";
+  bell.title = zone ? (on ? "Alert na box je zapnutý – klikni pro zrušení" : "Alert, když cena vstoupí do boxu / opustí ho") : on ? "Alert na čáru je zapnutý – klikni pro zrušení" : "Alert, když cena protne tuto čáru";
   bell.classList.toggle("on", !!on); };
 // Show active price alerts on the chart
 HOOKS.overlay.push((W, H) => {
@@ -694,6 +697,21 @@ HOOKS.overlay.push((W, H) => {
     const P = d.pts.map(toXY); if (P.some(p => p[0] == null || p[1] == null)) continue;
     const x = Math.max(4, Math.min(P[0][0], P[1][0]) + 4), y = Math.min(P[0][1], P[1][1]) + 13; if (y < 0 || y > H) continue;
     s += `<text x="${x}" y="${y}" font-size="11" font-family="system-ui,sans-serif">🔔</text>`; }
+  // 🔔 on lines that have an alert: left of the price tag, or at the right end of a segment
+  const done = new Set(), xMax = W - 84;
+  for (const a of alerts){ if (!a.active || a.sym !== current || a.kind !== "line" || done.has(a.drawingId)) continue;
+    const d = drawings.find(x => x.id === a.drawingId); if (!d) continue; done.add(a.drawingId);
+    const P = d.pts.map(toXY); if (!P.length || P.some(p => p[0] == null || p[1] == null)) continue;
+    let x, y;
+    if (d.type === "hline" || d.type === "hray"){ x = xMax; y = P[0][1]; }
+    else { const [p, q] = P; if (!q) continue;
+      const toRight = d.type === "extended" || (d.type === "ray" && q[0] >= p[0]);
+      const L = d.type === "extended" ? 0 : d.type === "ray" && q[0] < p[0] ? 0 : Math.min(p[0], q[0]), R = toRight ? W : Math.max(p[0], q[0]);
+      if (R < 0 || L > W) continue;
+      x = Math.max(4, Math.min(xMax, R)); y = q[0] === p[0] ? q[1] : p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]);
+      if (y < 12 || y > H){ x = Math.max(4, Math.min(xMax, q[0])); y = q[1]; } }
+    if (y < 0 || y > H) continue;
+    s += `<text x="${x}" y="${y - 4}" font-size="11" font-family="system-ui,sans-serif">🔔</text>`; }
   return s;
 });
 function openAlerts(){
