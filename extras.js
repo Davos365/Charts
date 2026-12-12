@@ -478,7 +478,7 @@ function openPerf(){
 topBtn("compare", "Výkonnost", "Výkonnost portfolií vs SPY", openPerf);
 HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.compare) + "<small>Výkonnost</small>", false, () => { closeSheet(); openPerf(); }));
 // =====================================================================
-// 2) EARNINGS – next/last results in the card, markers in the chart
+// 2) EARNINGS – next/last results in the card, next date in the chart
 // =====================================================================
 const dfmt = ts => new Date(ts * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric", year:"numeric" });
 HOOKS.infoExtra.push(q => {
@@ -509,21 +509,11 @@ function calcEarnReact(){
   }
   return earnReact[current] = out;
 }
-let earnMarkers = null, earnSeries = null;
-function earnMark(){
-  if (earnSeries !== mainSeries){ earnMarkers = null; earnSeries = mainSeries; }
-  const q = quotes[current]; if (!q || !q.earnings_release_date || !mainSeries || !LC.createSeriesMarkers || !bars.length) return;
-  let m;
+// Past results are not drawn in the chart (only the card shows the reactions); the next date keeps its dashed line.
+function earnUpdate(){
+  const q = quotes[current]; if (!q || !q.earnings_release_date || !bars.length) return;
   const before = JSON.stringify(earnReact[current] || null), R = calcEarnReact();
   if (JSON.stringify(R || null) !== before) renderInfo(); // card section "Reakce na výsledky"
-  if (interval === "1day" && R && R.length){
-    m = R.slice().reverse().map(r => ({ time: r.time, position: r.move >= 0 ? "aboveBar" : "belowBar", shape:"circle", color:"#e0b84a", text:`E ${r.move >= 0 ? "+" : ""}${r.move.toFixed(1).replace(".", ",")} %`, size:1 }));
-  } else {
-    const i = bars.findIndex(b => b.t >= q.earnings_release_date - 86400 * 0.5);
-    if (i < 0) return;
-    m = [{ time: bars[i].time, position:"belowBar", shape:"circle", color:"#e0b84a", text:"E", size:1 }];
-  }
-  if (earnMarkers) earnMarkers.setMarkers(m); else earnMarkers = LC.createSeriesMarkers(mainSeries, m);
 }
 HOOKS.infoExtra.push(() => {
   const R = earnReact[current]; if (!R || R.length < 2) return "";
@@ -534,7 +524,7 @@ HOOKS.infoExtra.push(() => {
     <span style="font-variant-numeric:tabular-nums">${R.map(r => `<span class="${cls(r.move)}" title="${esc(String(r.time))} · gap ${sign(r.gap)} %${r.exact ? "" : " · den odhadnut podle objemu"}">${sign(r.move)} %</span>`).join(" · ")}</span>
     <br><small style="color:var(--muted)">Od nejnovějších. Starší dny odhadnuty podle objemu (TradingView neuvádí jejich data).</small></div>`;
 });
-HOOKS.afterDraw.push(earnMark);
+HOOKS.afterDraw.push(earnUpdate);
 HOOKS.overlay.push((W, H) => {
   const q = quotes[current]; if (!q || !q.earnings_release_next_date || !chart || !bars.length) return "";
   const x = X(tToIdx(q.earnings_release_next_date)); if (x == null || x < 0 || x > W) return "";
@@ -542,7 +532,7 @@ HOOKS.overlay.push((W, H) => {
     <circle cx="${x}" cy="${H - 14}" r="9" fill="#e0b84a"/><text x="${x}" y="${H - 10}" fill="#0f1117" font-size="11" font-weight="700" text-anchor="middle" font-family="system-ui,sans-serif">E</text>`;
 });
 let quotesSeenFor = "";
-HOOKS.afterQuotes.push(() => { const k = current + ((quotes[current] || {}).earnings_release_date || ""); if (k !== quotesSeenFor){ quotesSeenFor = k; if (chart) earnMark(); drawVer++; } });
+HOOKS.afterQuotes.push(() => { const k = current + ((quotes[current] || {}).earnings_release_date || ""); if (k !== quotesSeenFor){ quotesSeenFor = k; if (chart) earnUpdate(); drawVer++; } });
 
 // =====================================================================
 // 3) COMPARE – overlay other symbols, rebased to the first visible candle
