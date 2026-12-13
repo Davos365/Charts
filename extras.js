@@ -52,6 +52,7 @@ const toasts = document.createElement("div"); toasts.id = "toasts"; document.bod
 function toast(html, ms = 8000){ const t = document.createElement("div"); t.className = "toast"; t.innerHTML = html; toasts.appendChild(t); t.onclick = () => t.remove(); setTimeout(() => t.remove(), ms); }
 window.toast = toast;
 
+let asPage = false, openPage = null; // phone: dialogs opened from the bottom tabs are pages above the tab bar
 function modal(title, build, wide){
   const d = document.createElement("dialog");
   d.innerHTML = `<header><h3></h3><button class="x" data-close>×</button></header><div class="body"></div>`;
@@ -63,7 +64,9 @@ function modal(title, build, wide){
   d.addEventListener("close", () => d.remove());
   const body = d.querySelector(".body");
   const rebuild = () => { body.innerHTML = ""; build(body, rebuild, d); };
-  rebuild(); d.showModal();
+  rebuild();
+  if (mobile()){ const h = d.querySelector("h3"); h.tabIndex = -1; h.autofocus = true; } // no keyboard popping up
+  if (asPage && mobile()) openPage(d); else d.showModal();
   return { d, rebuild };
 }
 const el = (tag, attrs = {}, html = "") => { const e = document.createElement(tag); Object.assign(e, attrs); if (html) e.innerHTML = html; return e; };
@@ -885,48 +888,97 @@ renderIndDialog = function(){
 // =====================================================================
 const SYNC_KEYS = ["newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
-let ghToken = store.get("ghtoken", ""), gistId = store.get("gistid", ""), localStamp = store.get("syncStamp", 0), pushTimer = null, applying = false, lastPull = 0, syncStatus = "";
+// Every synced key has its own time of last real change (syncStamps). Sync = read the Gist, keep the newer version of
+// each key, write the result back – so opening the app on a phone can't overwrite newer lists from the computer.
+let ghToken = store.get("ghtoken", ""), gistId = store.get("gistid", ""), pushTimer = null, lastPull = 0, syncStatus = "";
+const baseStamp = store.get("syncStamp", 0); // from older versions: one time for everything
+let keyStamps = store.get("syncStamps", null), legacyLocal = !keyStamps, frozen = false, quietDirty = false, syncing = null;
+keyStamps = keyStamps || {};
 const origSet = store.set;
-store.set = (k, v) => { origSet(k, v); if (!applying && ghToken && isSynced(k)){ localStamp = Date.now(); origSet("syncStamp", localStamp); clearTimeout(pushTimer); pushTimer = setTimeout(push, 4000); } };
-const gh = (path, opt = {}) => fetch("https://api.github.com" + path, { ...opt, headers:{ Authorization:"Bearer " + ghToken, Accept:"application/vnd.github+json", "Content-Type":"application/json" } });
-function snapshot(){
-  const data = {};
-  for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (isSynced(k)) data[k] = store.get(k, null); }
-  return { app:"muj-graf", v:1, updatedAt: localStamp || Date.now(), data };
-}
-async function push(){
+const saveStamps = () => origSet("syncStamps", keyStamps);
+// Written by the app itself (daily portfolio value, open/closed card sections): synced, but they never start a sync
+const QUIET = ["pfHist", "pfMeta", "fboxOpen"];
+store.set = (k, v) => {
+  if (frozen) return; // newer data was just written, the page is reloading
+  if (!isSynced(k)) return origSet(k, v);
+  if (localStorage.getItem(k) === JSON.stringify(v)) return; // nothing changed
+  origSet(k, v);
   if (!ghToken) return;
-  try {
-    const body = JSON.stringify({ description:"Charts – synchronizace", files:{ "muj-graf.json":{ content: JSON.stringify(snapshot()) } } });
-    const r = gistId ? await gh("/gists/" + gistId, { method:"PATCH", body }) : await gh("/gists", { method:"POST", body: JSON.stringify({ ...JSON.parse(body), public:false }) });
-    if (!r.ok) throw new Error(r.status);
-    const j = await r.json(); if (!gistId){ gistId = j.id; origSet("gistid", gistId); }
-    syncStatus = "Uloženo " + new Date().toLocaleTimeString("cs-CZ");
-  } catch (e) { syncStatus = "Chyba ukládání (" + e.message + ")"; }
-}
+  keyStamps[k] = Date.now(); saveStamps();
+  if (QUIET.includes(k)){ quietDirty = true; return; }
+  clearTimeout(pushTimer); pushTimer = setTimeout(() => { pushTimer = null; push(); }, 4000);
+};
+const gh = (path, opt = {}) => fetch("https://api.github.com" + path, { ...opt, headers:{ Authorization:"Bearer " + ghToken, Accept:"application/vnd.github+json", "Content-Type":"application/json" } });
+const localKeys = () => { const a = []; for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (isSynced(k)) a.push(k); } return a; };
+const localTime = k => keyStamps[k] != null ? keyStamps[k] : baseStamp;
+const pack = (data, stamps) => ({ app:"muj-graf", v:2, updatedAt: Date.now(), stamps, data });
+function snapshot(){ const data = {}, st = {}; localKeys().forEach(k => { data[k] = store.get(k, null); st[k] = localTime(k); }); return pack(data, st); }
+const gistBody = snap => ({ description:"Charts – synchronizace", files:{ "muj-graf.json":{ content: JSON.stringify(snap) } } });
 async function findGist(){
   const r = await gh("/gists?per_page=100"); if (!r.ok) throw new Error(r.status);
   const g = (await r.json()).find(x => x.files && x.files["muj-graf.json"]); return g ? g.id : "";
 }
-async function pull(manual){
-  if (!ghToken || (!manual && Date.now() - lastPull < 30000)) return;
-  lastPull = Date.now();
-  try {
-    if (!gistId){ gistId = await findGist(); if (gistId) origSet("gistid", gistId); else { await push(); return; } }
-    const r = await gh("/gists/" + gistId); if (!r.ok) throw new Error(r.status);
-    const f = (await r.json()).files["muj-graf.json"]; if (!f) return;
-    const content = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
-    const remote = JSON.parse(content);
-    if (remote.updatedAt > localStamp){
-      applying = true;
-      for (let i = localStorage.length - 1; i >= 0; i--){ const k = localStorage.key(i); if (k.startsWith("draw:") && !(k in remote.data)) localStorage.removeItem(k); }
-      Object.entries(remote.data).forEach(([k, v]) => origSet(k, v));
-      localStamp = remote.updatedAt; origSet("syncStamp", localStamp); applying = false;
-      syncStatus = "Načteno z jiného zařízení"; location.reload();
-    } else if (remote.updatedAt < localStamp) await push();
-    else syncStatus = "Aktuální " + new Date().toLocaleTimeString("cs-CZ");
-  } catch (e) { applying = false; syncStatus = "Chyba synchronizace (" + e.message + ")"; }
+// Portfolio history: days known only to the other device are kept
+function joinHist(win, lose){
+  const out = {}; for (const n in win){ const days = new Set(win[n].map(x => x.d)); out[n] = [...win[n], ...((lose && lose[n]) || []).filter(x => !days.has(x.d))].sort((a, b) => a.d < b.d ? -1 : 1); } return out;
 }
+// First sync after the upgrade: old times are unreliable (each start counted as a change), so join instead of choosing
+function joinOld(k, win, lose){
+  if (k === "sections" && Array.isArray(win) && Array.isArray(lose)){
+    const out = JSON.parse(JSON.stringify(win)), have = new Set(out.flatMap(s => s.items));
+    lose.forEach(s => { const miss = s.items.filter(x => !have.has(x)); miss.forEach(x => have.add(x)); const t = out.find(x => x.id === s.id); if (t) t.items.push(...miss); else out.push({ ...s, items: miss }); });
+    return out;
+  }
+  if ((k === "alerts" || k.startsWith("draw:")) && Array.isArray(win) && Array.isArray(lose)){
+    const out = win.slice(); lose.forEach(x => { if (!out.some(y => y.id === x.id || (k === "alerts" && x.drawingId && x.active && y.active && y.sym === x.sym && y.drawingId === x.drawingId))) out.push(x); });
+    return out;
+  }
+  return win;
+}
+async function doSync(apply){
+  if (!gistId){ gistId = await findGist(); if (gistId) origSet("gistid", gistId); }
+  if (!gistId){
+    const r = await gh("/gists", { method:"POST", body: JSON.stringify({ ...gistBody(snapshot()), public:false }) }); if (!r.ok) throw new Error(r.status);
+    gistId = (await r.json()).id; origSet("gistid", gistId); localKeys().forEach(k => keyStamps[k] = localTime(k)); saveStamps(); legacyLocal = false; return;
+  }
+  const r = await gh("/gists/" + gistId, { cache:"no-store" }); if (!r.ok) throw new Error(r.status);
+  const f = (await r.json()).files["muj-graf.json"];
+  const remote = f ? JSON.parse(f.truncated ? await (await fetch(f.raw_url)).text() : f.content) : { data:{}, stamps:{} };
+  const rs = remote.stamps, legacy = !rs || legacyLocal, J = JSON.stringify, data = {}, st = {}, toLocal = {}; let needPush = !rs;
+  quietDirty = false;
+  for (const k of new Set([...localKeys(), ...Object.keys(remote.data).filter(isSynced)])){
+    const L = localStorage.getItem(k) != null, R = k in remote.data, lv = store.get(k, null), rv = remote.data[k];
+    const lt = L ? localTime(k) : -1, rt = R ? (rs ? rs[k] || 0 : remote.updatedAt || 0) : -1;
+    let v = rt > lt ? rv : lv, t = Math.max(lt, rt);
+    if (L && R && J(lv) !== J(rv)){
+      const lose = rt > lt ? lv : rv, w = v;
+      if (k === "pfHist") v = joinHist(w || {}, lose); else if (legacy) v = joinOld(k, w, lose);
+      if (J(v) !== J(w)) t = Date.now();
+    }
+    data[k] = v; st[k] = t;
+    if (!R || J(v) !== J(rv)) needPush = true;
+    if (!L || J(v) !== J(lv)) toLocal[k] = v;
+    if (apply || !(k in toLocal)) keyStamps[k] = t;
+  }
+  if (needPush){ const p = await gh("/gists/" + gistId, { method:"PATCH", body: J(gistBody(pack(data, st))) }); if (!p.ok) throw new Error(p.status); }
+  saveStamps();
+  if (!apply) return;
+  legacyLocal = false;
+  const ch = Object.keys(toLocal); if (!ch.length) return;
+  ch.forEach(k => origSet(k, toLocal[k]));
+  if (toLocal.pfHist) pfHist = toLocal.pfHist;
+  if (toLocal.pfMeta) pfMeta = toLocal.pfMeta;
+  if (ch.some(k => !QUIET.includes(k))){ frozen = true; syncStatus = "Načteno z jiného zařízení"; location.reload(); }
+}
+async function runSync(apply){
+  if (!ghToken || frozen) return;
+  while (syncing) await syncing;
+  syncing = doSync(apply).then(() => { if (!frozen) syncStatus = "Aktuální " + new Date().toLocaleTimeString("cs-CZ"); }, e => { syncStatus = "Chyba synchronizace (" + e.message + ")"; });
+  await syncing; syncing = null;
+}
+const push = () => runSync(false);
+async function pull(manual){ if (!ghToken || (!manual && Date.now() - lastPull < 30000)) return; lastPull = Date.now(); await runSync(true); }
+window.syncInfo = () => !ghToken ? "nenastaveno" : syncStatus || "připojeno";
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(); });
 if (ghToken) pull(true);
 function openSync(){
@@ -938,7 +990,7 @@ function openSync(){
       </ol>
       <div class="xrow"><input id="gt" type="password" placeholder="ghp_…" value="${esc(ghToken)}" style="flex:1;min-width:0" autocomplete="off"><button class="primary" id="gs">Uložit a synchronizovat</button></div>
       ${ghToken ? `<div class="xrow"><button class="xbtn" id="gn">Synchronizovat teď</button><button class="xbtn danger" id="go">Odpojit</button><span class="xnote">${esc(syncStatus || (gistId ? "Připojeno" : ""))}</span></div>` : ""}
-      <p class="xnote">Ukládá se automaticky pár sekund po každé změně a při přepnutí do jiné aplikace. Při změně na obou zařízeních zároveň vyhraje ta novější. Token je uložený jen v tomto zařízení.</p>
+      <p class="xnote">Ukládá se automaticky pár sekund po každé změně a při přepnutí do jiné aplikace. Když na obou zařízeních změníš totéž (třeba stejný seznam), vyhraje novější změna; ostatní se spojí. Token je uložený jen v tomto zařízení.</p>
       <h4 style="margin:16px 0 6px">Zálohy</h4>
       <div class="xrow"><button class="xbtn" id="bkDown">⬇ Stáhnout zálohu do souboru</button><button class="xbtn" id="bkUp">⬆ Obnovit ze souboru</button>${ghToken && gistId ? `<button class="xbtn" id="bkHist">🕘 Obnovit starší verzi z GitHubu</button>` : ""}<input type="file" id="bkFile" accept=".json,application/json" hidden></div>
       <div id="bkList"></div>
@@ -970,22 +1022,22 @@ function openSync(){
       syncStatus = "Připojuji…"; re();
       try { const r = await gh("/user"); if (!r.ok) throw new Error(r.status === 401 ? "neplatný token" : r.status); await pull(true); if (!syncStatus.startsWith("Chyba")) syncStatus = syncStatus || "Připojeno"; }
       catch (e) { syncStatus = "Chyba: " + e.message; } re(); };
-    const n = b.querySelector("#gn"); if (n) n.onclick = async () => { syncStatus = "Synchronizuji…"; re(); await pull(true); if (syncStatus.startsWith("Aktuální")) await push(); re(); };
+    const n = b.querySelector("#gn"); if (n) n.onclick = async () => { syncStatus = "Synchronizuji…"; re(); await pull(true); re(); };
     const o = b.querySelector("#go"); if (o) o.onclick = () => { ghToken = ""; gistId = ""; origSet("ghtoken", ""); origSet("gistid", ""); syncStatus = ""; re(); };
   });
 }
 // Restore a backup (file or older Gist version): replaces synced data, becomes the newest version, reload
 async function restoreSnap(data, what){
   if (!confirm(`Obnovit zálohu (${what})?\n\nAktuální seznamy, kresby, portfolia a nastavení v tomto zařízení se nahradí.`)) return;
-  applying = true;
-  for (let i = localStorage.length - 1; i >= 0; i--){ const k = localStorage.key(i); if (k.startsWith("draw:") && !(k in data)) localStorage.removeItem(k); }
-  Object.entries(data).forEach(([k, v]) => { if (isSynced(k)) origSet(k, v); });
-  localStamp = Date.now(); origSet("syncStamp", localStamp); applying = false;
+  const now = Date.now();
+  localKeys().forEach(k => { if (k.startsWith("draw:") && !(k in data)){ origSet(k, []); keyStamps[k] = now; } });
+  Object.entries(data).forEach(([k, v]) => { if (isSynced(k)){ origSet(k, v); keyStamps[k] = now; } });
+  saveStamps(); legacyLocal = false;
   if (ghToken) await push();
   location.reload();
 }
 // Don't lose the last change when the app goes to the background (phone)
-document.addEventListener("visibilitychange", () => { if (document.hidden && pushTimer){ clearTimeout(pushTimer); pushTimer = null; push(); } });
+document.addEventListener("visibilitychange", () => { if (document.hidden && (pushTimer || quietDirty)){ clearTimeout(pushTimer); pushTimer = null; push(); } });
 const syncBtn = topBtn("sync", "", "Synchronizace mezi zařízeními", openSync);
 syncBtn.style.position = "relative";
 const syncDot = el("i", {}); syncDot.style.cssText = "position:absolute;right:3px;top:3px;width:6px;height:6px;border-radius:50%;";
@@ -2008,6 +2060,60 @@ function openNews(){
 }
 topBtn("news", "Zprávy", "Zprávy z trhů – co hýbe tvými akciemi", openNews);
 HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.news) + "<small>Zprávy</small>", false, () => { closeSheet(); openNews(); }));
+
+// =====================================================================
+// 23) PHONE – bottom tabs (Seznamy / Zprávy / Portfolio / Alerty / Více), stock info page, screen fit
+// =====================================================================
+const mTabs = el("div", { id:"mTabs" });
+const TABS = [["list", "Seznamy", '<path d="M7 5h10M7 10h10M7 15h10M3 5h.5M3 10h.5M3 15h.5"/>', null], ["news", "Zprávy", SYMI.news, openNews], ["pf", "Portfolio", SYMI.portfolio, openPortfolio],
+  ["alerts", "Alerty", SYMI.alert, openAlerts], ["more", "Více", '<rect x="3.5" y="3.5" width="5" height="5" rx="1"/><rect x="11.5" y="3.5" width="5" height="5" rx="1"/><rect x="3.5" y="11.5" width="5" height="5" rx="1"/><rect x="11.5" y="11.5" width="5" height="5" rx="1"/>', null]];
+let curPage = null;
+const markTab = k => mTabs.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === k));
+const closePage = () => { const d = curPage; curPage = null; if (d) d.close(); };
+openPage = d => { closePage(); curPage = d; d.classList.add("page"); d.addEventListener("close", () => { if (curPage === d){ curPage = null; markTab("list"); } }); d.show(); };
+TABS.forEach(([k, label, icon, open]) => {
+  const b = el("button", { type:"button" }, svgI(icon) + `<span>${label}</span>`); b.dataset.t = k; mTabs.appendChild(b);
+  b.onclick = () => {
+    if (k === "more") return openMore();
+    closeSheet(); closePage();
+    if (open){ asPage = true; try { open(); } finally { asPage = false; } }
+    else if (b.classList.contains("on")) $("list").scrollTo({ top:0, behavior:"smooth" }); // second tap = back to the top
+    markTab(k);
+  };
+});
+document.body.appendChild(mTabs); markTab("list");
+function openMore(){
+  openSheet(b => {
+    sheetH(b, "Nástroje");
+    const g = sheetGrid(b, "g3"), skip = ["Portfolio", "Alerty", "Zprávy", "Replay", "Porovnat"]; // in the tabs / only useful on the chart
+    HOOKS.moreSheet.forEach(f => f(g));
+    [...g.children].forEach(c => { if (skip.includes((c.querySelector("small") || {}).textContent)) c.remove(); });
+    chip(g, "⚙<small>Nastavení</small>", false, () => { closeSheet(); openSettings(); });
+    const s = window.syncInfo(), bad = /^(Chyba|nenastaveno)/.test(s);
+    const p = el("p", { className:"xnote" }, `Synchronizace s počítačem: <b style="color:${bad ? DN : UP}">${esc(s)}</b>`); p.onclick = () => { closeSheet(); openSync(); }; b.appendChild(p);
+  });
+}
+// The card with price, news and fundamentals (right panel on the computer) as a page on the phone
+$("mInfo").onclick = () => {
+  const info = $("info"), home = info.parentNode, next = info.nextSibling;
+  modal(symOf(current)[1], (b, re, d) => { d.id = "mInfoDlg"; b.appendChild(info); d.addEventListener("close", () => home.insertBefore(info, next)); });
+  info.scrollTop = 0;
+};
+$("mAdd").onclick = () => { if (document.body.classList.toggle("m-add")) $("addInput").focus(); };
+// iOS home-screen apps: with a see-through status bar the page can be reported shorter than the screen
+const probe = el("div"); probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top)"; document.body.appendChild(probe);
+function fitScreen(){
+  const top = parseFloat(getComputedStyle(probe).paddingTop) || 0, full = innerHeight > innerWidth ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
+  document.documentElement.classList.toggle("gap", !!navigator.standalone && top > 0 && full - innerHeight > 20);
+}
+fitScreen(); addEventListener("resize", fitScreen); addEventListener("orientationchange", () => setTimeout(fitScreen, 300));
+css.textContent += `
+  @media (max-width:760px){
+    #toasts { left:12px; right:12px; bottom:auto; top:calc(var(--st) + 8px); } .toast { max-width:none; }
+    .ntabs { display:flex; flex-wrap:wrap; }
+    .xt th:first-child, .xt td:first-child { position:sticky; left:0; background:#0b0d12; z-index:1; }
+  }
+`;
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();

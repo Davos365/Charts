@@ -13,7 +13,7 @@
 <link rel="apple-touch-icon" href="icons/icon-180.png">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="mobile-web-app-capable" content="yes">
-<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-status-bar-style" content="black">
 <meta name="apple-mobile-web-app-title" content="Charts">
 <style>
   :root { --bg:#0f1117; --panel:#161a23; --line:#262b38; --text:#d6d9e0; --muted:#7d8496; --accent:#3d7bfd; --up:#26a69a; --down:#ef5350; }
@@ -283,6 +283,45 @@
     #mMini .mid b { font-size:15px; } #mMini .mid div { font-size:13px; }
     #mMini .go { color:var(--muted); font-size:22px; }
   }
+  /* Phone: real safe areas. --st = top inset + room for the blur iOS puts under the status bar; html.gap = iOS reports the
+     page shorter than the screen, so the strip below is only coloured like the tab bar */
+  :root { --st:calc(env(safe-area-inset-top) + min(16px, env(safe-area-inset-top))); --sb:env(safe-area-inset-bottom); --tabs:calc(52px + max(4px, var(--sb) - 10px)); }
+  html.gap { --sb:0px; }
+  #mTabs { display:none; }
+  @media (max-width: 760px) {
+    html.gap:has(body.m-list) { background:var(--panel); }
+    html.gap:has(body.sheet) { background:var(--panel); }
+    input, select, textarea { font-size:16px !important; } /* smaller text makes iOS zoom the page on focus */
+    aside { padding-top:var(--st); }
+    aside h2 { font-size:24px; font-weight:700; padding:8px 14px 8px; }
+    aside h2 .dots { font-size:14px; color:var(--accent); padding:8px 6px; visibility:visible; }
+    body:not(.m-add) .add { display:none; }
+    .add input { padding:9px 10px; } .add .primary { min-width:44px; }
+    #list { padding-bottom:calc(var(--tabs) + 76px); }
+    #list li.row { padding-top:9px; padding-bottom:9px; }
+    #list li.row .dots { padding:10px 8px; }
+    #mHead { padding-top:calc(8px + var(--st)); }
+    #mHead .pill { height:40px; width:40px; flex-shrink:0; box-shadow:none; }
+    #mBar { padding-bottom:max(6px, calc(var(--sb) - 14px)); }
+    #chartWrap { margin-bottom:calc(60px + max(6px, calc(var(--sb) - 14px))); }
+    #sheet { padding-bottom:calc(16px + var(--sb)); }
+    #mMini { bottom:calc(var(--tabs) + 8px); padding:6px 14px 6px 8px; }
+    body.m-list #mTabs { position:fixed; left:0; right:0; bottom:0; z-index:35; display:flex; height:var(--tabs); background:var(--panel); border-top:1px solid var(--line); }
+    #mTabs button { flex:1; height:52px; background:none; border:0; color:var(--muted); font:inherit; font-size:11px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:0; cursor:pointer; }
+    #mTabs button svg { width:24px; height:24px; }
+    #mTabs button.on { color:var(--accent); }
+    /* Dialogs fill the screen */
+    dialog[open] { display:flex; flex-direction:column; position:fixed; inset:0; width:100% !important; max-width:none; height:100%; max-height:none; margin:0; border:0; border-radius:0; background:#0b0d12; }
+    dialog.page[open] { z-index:30; height:auto; bottom:var(--tabs); }
+    dialog header { padding:calc(8px + var(--st)) 14px 8px; flex-shrink:0; }
+    dialog header h3 { font-size:22px; font-weight:700; outline:none; }
+    dialog header .x { font-size:28px; width:44px; height:44px; margin-right:-8px; }
+    dialog.page header .x { display:none; }
+    dialog .body { flex:1; min-height:0; max-height:none; padding:12px 14px calc(16px + var(--sb)); -webkit-overflow-scrolling:touch; }
+    dialog.page .body { padding-bottom:16px; }
+    #mInfoDlg #info { display:block !important; height:auto !important; max-height:none !important; border:0; padding:0; overflow:visible; }
+    #mInfoDlg .body { font-size:14px; }
+  }
 </style>
 </head>
 <body>
@@ -290,7 +329,8 @@
   <div id="mHead" class="m-only">
     <button class="back" id="mBack" title="Zpět na seznam">‹</button>
     <span id="mLogo"></span>
-    <div style="min-width:0"><div class="t" id="mSym"></div><div class="p" id="mPx"></div></div>
+    <div style="min-width:0;flex:1"><div class="t" id="mSym"></div><div class="p" id="mPx"></div></div>
+    <button class="pill round" id="mInfo" title="Zprávy a informace o akcii"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><rect x="3" y="4" width="14" height="12" rx="1.5"/><path d="M6 7.5h4M6 10.5h8M6 13h8"/></svg></button>
   </div>
   <div id="mBar" class="m-only">
     <button class="pill sym" id="mSymBtn"><span id="mBarLogo"></span><b id="mBarSym"></b><span class="tfv" id="mBarTf"></span><span class="sw" aria-hidden="true">‹ ›</span></button>
@@ -353,7 +393,7 @@
 
   <aside>
     <div id="asideDrag" title="Táhni pro změnu šířky · dvojklik = výchozí"></div>
-    <h2>Seznamy <span><button class="dots" id="addSec" title="Nová sekce">＋ sekce</button><button class="close" id="close">×</button></span></h2>
+    <h2>Seznamy <span><button class="dots m-only" id="mAdd">＋ akcie</button><button class="dots" id="addSec" title="Nová sekce">＋ sekce</button><button class="close" id="close">×</button></span></h2>
     <form class="add" id="addForm">
       <input id="addInput" placeholder="Přidat, např. NASDAQ:TSLA" autocomplete="off" autocapitalize="characters">
       <select id="addSecSel" title="Do sekce"></select>
