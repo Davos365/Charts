@@ -886,18 +886,18 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["noteTold","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 // Every synced key has its own time of last real change (syncStamps). Sync = read the Gist, keep the newer version of
 // each key, write the result back – so opening the app on a phone can't overwrite newer lists from the computer.
 let ghToken = store.get("ghtoken", ""), gistId = store.get("gistid", ""), pushTimer = null, lastPull = 0, syncStatus = "";
 const baseStamp = store.get("syncStamp", 0); // from older versions: one time for everything
-let keyStamps = store.get("syncStamps", null), legacyLocal = !keyStamps, frozen = false, quietDirty = false, syncing = null;
+let keyStamps = store.get("syncStamps", null), legacyLocal = !keyStamps, syncReady = !ghToken, frozen = false, quietDirty = false, syncing = null;
 keyStamps = keyStamps || {};
 const origSet = store.set;
 const saveStamps = () => origSet("syncStamps", keyStamps);
 // Written by the app itself (daily portfolio value, open/closed card sections): synced, but they never start a sync
-const QUIET = ["pfHist", "pfMeta", "fboxOpen"];
+const QUIET = ["noteTold", "pfHist", "pfMeta", "fboxOpen"];
 store.set = (k, v) => {
   if (frozen) return; // newer data was just written, the page is reloading
   if (!isSynced(k)) return origSet(k, v);
@@ -952,7 +952,7 @@ async function doSync(apply){
     let v = rt > lt ? rv : lv, t = Math.max(lt, rt);
     if (L && R && J(lv) !== J(rv)){
       const lose = rt > lt ? lv : rv, w = v;
-      if (k === "pfHist") v = joinHist(w || {}, lose); else if (legacy) v = joinOld(k, w, lose);
+      if (k === "pfHist") v = joinHist(w || {}, lose); else if (k === "noteTold") v = { ...lose, ...w }; else if (legacy) v = joinOld(k, w, lose);
       if (J(v) !== J(w)) t = Date.now();
     }
     data[k] = v; st[k] = t;
@@ -974,7 +974,7 @@ async function runSync(apply){
   if (!ghToken || frozen) return;
   while (syncing) await syncing;
   syncing = doSync(apply).then(() => { if (!frozen) syncStatus = "Aktuální " + new Date().toLocaleTimeString("cs-CZ"); }, e => { syncStatus = "Chyba synchronizace (" + e.message + ")"; });
-  await syncing; syncing = null;
+  await syncing; syncing = null; syncReady = true;
 }
 const push = () => runSync(false);
 async function pull(manual){ if (!ghToken || (!manual && Date.now() - lastPull < 30000)) return; lastPull = Date.now(); await runSync(true); }
@@ -1541,17 +1541,29 @@ HOOKS.overlay.push((W, H) => {
   });
   return s;
 });
+// A crossed price level is announced once – ever, on any device. Again only after the level itself changes
+// (your new target, newly imported thesis). Several at once = one message.
+function tellOnce(hits, icon, many){
+  if (!syncReady) return; // first learn what the other device has already shown
+  const told = store.get("noteTold", {}), news = []; let ch = false;
+  for (const h of hits){
+    const key = h.s + h.k, v = String(h.lim); if (told[key] === v) continue;
+    const old = told[key] != null && isNaN(told[key]); // date saved by older versions = already seen
+    told[key] = v; ch = true; if (!old) news.push(h);
+  }
+  if (ch) store.set("noteTold", told);
+  if (news.length === 1) notify(`${icon} ${symOf(news[0].s)[1]} ${news[0].msg}`, news[0].body || "");
+  else if (news.length) notify(`${icon} ${many}: ${news.length}`, news.map(h => `${symOf(h.s)[1]} ${h.short}`).join(" · "));
+}
 HOOKS.afterQuotes.push(() => {
-  const told = store.get("noteTold", {}), today = new Date().toDateString(); let ch = false;
+  const hits = [];
   for (const [s, n] of Object.entries(notes)){
     const q = quotes[s]; if (!q || q.close == null) continue;
-    const es = extSession(q), px = es ? q[es + "market_close"] : q.close;
-    [["buy", n.buy && px <= n.buy, `je na tvé nákupní ceně: ${fmt(px)} ≤ ${fmt(n.buy)}`], ["sell", n.sell && px >= n.sell, `dosáhla prodejního cíle: ${fmt(px)} ≥ ${fmt(n.sell)}`]].forEach(([k, hit, msg]) => {
-      if (!hit || told[s + k] === today) return;
-      told[s + k] = today; ch = true; notify(`🎯 ${symOf(s)[1]} ${msg}`, n.t ? n.t.slice(0, 120) : "");
-    });
+    const es = extSession(q), px = (es && q[es + "market_close"]) || q.close, body = n.t ? n.t.slice(0, 120) : "";
+    if (n.buy && px <= n.buy) hits.push({ s, k:"buy", lim: n.buy, body, msg:`je na tvé nákupní ceně: ${fmt(px)} ≤ ${fmt(n.buy)}`, short:`nákup ≤ ${fmt(n.buy)}` });
+    if (n.sell && px >= n.sell) hits.push({ s, k:"sell", lim: n.sell, body, msg:`dosáhla prodejního cíle: ${fmt(px)} ≥ ${fmt(n.sell)}`, short:`prodej ≥ ${fmt(n.sell)}` });
   }
-  if (ch) origSet("noteTold", told);
+  tellOnce(hits, "🎯", "Dosažené cílové ceny");
 });
 
 // ---- Theses from the Stocktracker sheet "Teze" (imported with the .xlsx; kept separate from your own note) ----
@@ -1644,16 +1656,16 @@ HOOKS.overlay.push((W, H) => {
   });
   return s;
 });
-// Notify once a day when the price falls below the bear value or rises above the bull value
+// Notify once when the price falls below the bear value or rises above the bull value
 HOOKS.afterQuotes.push(() => {
-  const told = store.get("noteTold", {}), today = new Date().toDateString(); let ch = false;
+  const hits = [];
   for (const [s, n] of Object.entries(notes)){
     const z = n.tz, q = quotes[s]; if (!z || !q || q.close == null) continue;
-    [["tzBear", z.fbear && q.close <= z.fbear, `je pod bear hodnotou ze teze: ${fmt(q.close)} ≤ ${fmt(z.fbear)}`], ["tzBull", z.fbull && q.close >= z.fbull, `je nad bull hodnotou ze teze: ${fmt(q.close)} ≥ ${fmt(z.fbull)}`]].forEach(([k, hit, msg]) => {
-      if (!hit || told[s + k] === today) return; told[s + k] = today; ch = true; notify(`📖 ${symOf(s)[1]} ${msg}`, z.stav ? "Stav teze: " + z.stav : "");
-    });
+    const body = z.stav ? "Stav teze: " + z.stav : "";
+    if (z.fbear && q.close <= z.fbear) hits.push({ s, k:"tzBear", lim: z.fbear, body, msg:`je pod bear hodnotou ze teze: ${fmt(q.close)} ≤ ${fmt(z.fbear)}`, short:`pod bear ${fmt(z.fbear)}` });
+    if (z.fbull && q.close >= z.fbull) hits.push({ s, k:"tzBull", lim: z.fbull, body, msg:`je nad bull hodnotou ze teze: ${fmt(q.close)} ≥ ${fmt(z.fbull)}`, short:`nad bull ${fmt(z.fbull)}` });
   }
-  if (ch) origSet("noteTold", told);
+  tellOnce(hits, "📖", "Akcie mimo rozpětí teze");
 });
 
 // =====================================================================
