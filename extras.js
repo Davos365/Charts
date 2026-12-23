@@ -927,7 +927,7 @@ store.set = (k, v) => {
   if (QUIET.includes(k)){ quietDirty = true; return; }
   clearTimeout(pushTimer); pushTimer = setTimeout(() => { pushTimer = null; push(); }, 4000);
 };
-const gh = (path, opt = {}) => fetch("https://api.github.com" + path, { ...opt, headers:{ Authorization:"Bearer " + ghToken, Accept:"application/vnd.github+json", "Content-Type":"application/json" } });
+const gh = (path, opt = {}) => fetch("https://api.github.com" + path, { signal: AbortSignal.timeout ? AbortSignal.timeout(25000) : undefined, ...opt, headers:{ Authorization:"Bearer " + ghToken, Accept:"application/vnd.github+json", "Content-Type":"application/json" } });
 const localKeys = () => { const a = []; for (let i = 0; i < localStorage.length; i++){ const k = localStorage.key(i); if (isSynced(k)) a.push(k); } return a; };
 const localTime = k => keyStamps[k] != null ? keyStamps[k] : baseStamp;
 const pack = (data, stamps) => ({ app:"muj-graf", v:2, updatedAt: Date.now(), stamps, data });
@@ -987,7 +987,7 @@ async function doSync(apply){
   ch.forEach(k => origSet(k, toLocal[k]));
   if (toLocal.pfHist) pfHist = toLocal.pfHist;
   if (toLocal.pfMeta) pfMeta = toLocal.pfMeta;
-  if (ch.some(k => !QUIET.includes(k))){ frozen = true; syncStatus = "Načteno z jiného zařízení"; location.reload(); }
+  if (ch.some(k => !QUIET.includes(k) && !/^push/.test(k))){ frozen = true; syncStatus = "Načteno z jiného zařízení"; location.reload(); }
 }
 async function runSync(apply){
   if (!ghToken || frozen) return;
@@ -2167,7 +2167,7 @@ async function pushApi(path, body, base = proxyOf()){
   if (!r.ok || j.error) throw new Error(j.error || r.status);
   return j;
 }
-const pushErrTxt = e => ({ old:"Ve Workeru je ještě starý kód.", "no-kv":"Worker nemá připojené úložiště DATA.", key:"Oznámení už zapnulo jiné zařízení s jiným klíčem. Nech tu nejdřív proběhnout synchronizaci (⚙ → Synchronizace) a zkus to znovu." }[e && e.message] || "Server neodpověděl (" + (e && e.message || e) + ").");
+const pushErrTxt = e => ({ old:"Ve Workeru je ještě starý kód.", "no-kv":"Worker nemá připojené úložiště DATA.", key: !ghToken ? "Na tomto zařízení není zapnutá synchronizace, takže nezná klíč z počítače." : /^Chyba/.test(syncStatus) ? "Synchronizace na tomto zařízení nefunguje: " + syncStatus + "." : "Server má uložený jiný klíč než tvoje zařízení." }[e && e.message] || "Server neodpověděl (" + (e && e.message || e) + ").");
 // What the server needs to know about each alert: the price level, the zone, or the line as two points
 function pushPayload(){
   const out = [];
@@ -2198,7 +2198,7 @@ async function pushPull(){
   if (!pushOn() || Date.now() - srv.tried < 50e3) return;
   srv.tried = Date.now();
   try {
-    const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, alerts: s.alerts }; pushErr = "";
+    const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, alerts: s.alerts }; pushErr = ""; if (s.devices) keyWorks();
     let ch = false;
     for (const a of alerts){
       const x = s.a[a.id]; if (!a.active || !x || x.at !== (a.at || a.id)) continue;
@@ -2208,23 +2208,46 @@ async function pushPull(){
     }
     if (ch){ origSet("alerts", alerts); drawVer++; } // not a change made by the user → must not win the sync
     return ch;
-  } catch (e) { pushErr = pushErrTxt(e); }
+  } catch (e) { pushErr = pushErrTxt(e); if (e.message === "key" && keyBack()) srv.tried = 0; }
 }
 HOOKS.afterQuotes.push(async () => { if (pushOn()){ await pushPull(); await pushSend(); } if (!srvOk()) checkAlerts(); });
 
 const pushCan = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
 const mySub = async () => { try { const r = await navigator.serviceWorker.getRegistration(); return r && await r.pushManager.getSubscription(); } catch { return null; } };
 const devName = () => /iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Počítač";
+// All devices share one key (through the sync). The one that the server really accepted is kept on the side ("pushKeyOk",
+// this device only), so a wrong key brought by the sync is put right again.
+const keyWorks = () => { const k = store.get("pushKey", ""); if (k && store.get("pushKeyOk", "") !== k) origSet("pushKeyOk", k); };
+const keyBack = () => { const ok = store.get("pushKeyOk", ""); if (!ok || ok === store.get("pushKey", "")) return false; store.set("pushKey", ok); return true; };
+const keyDrop = () => { localStorage.removeItem("pushKey"); localStorage.removeItem("pushKeyOk"); delete keyStamps.pushKey; saveStamps(); };
+async function pushSync(){ // get the newest data; false = the sync does not work here
+  if (!ghToken) return false;
+  await pull(true); if (frozen) throw new Error("Načetla se novější data, aplikace se obnoví. Pak klikni na Zapnout ještě jednou.");
+  return !/^Chyba/.test(syncStatus);
+}
+async function pushRegister(sub){
+  const send = () => pushApi("/push/sub", { sub: sub.toJSON(), name: devName() });
+  if (!store.get("pushKey", "")) await pushSync();
+  let made = false;
+  if (!store.get("pushKey", "")){ store.set("pushKey", [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, "0")).join("")); made = true; }
+  try { await send(); } catch (e) {
+    if (e.message !== "key") throw e;
+    if (!made && keyBack()) { try { await send(); keyWorks(); return; } catch (e2) { if (e2.message !== "key") throw e2; } }
+    keyDrop(); // never keep a refused key – the sync would spread it
+    if (!await pushSync() || !store.get("pushKey", "")) throw e;
+    try { await send(); } catch (e2) { if (e2.message === "key") keyDrop(); throw e2; }
+  }
+  keyWorks();
+}
 async function pushEnable(){
   if (await Notification.requestPermission() !== "granted") throw new Error("Oznámení nejsou povolená – povol je v nastavení zařízení.");
-  if (!syncReady) throw new Error("Počkej, až doběhne synchronizace, a zkus to znovu.");
+  if (syncing) await syncing;
   const { vapid } = await pushApi("/push/info");
-  if (!store.get("pushKey", "")) store.set("pushKey", [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, "0")).join(""));
   const reg = await navigator.serviceWorker.ready, raw = Uint8Array.from(atob(vapid.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
   let sub = await reg.pushManager.getSubscription();
   if (sub && String(new Uint8Array(sub.options.applicationServerKey || new ArrayBuffer(0))) !== String(raw)){ await sub.unsubscribe(); sub = null; } // made for an older server key
   if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey: raw });
-  await pushApi("/push/sub", { sub: sub.toJSON(), name: devName() });
+  await pushRegister(sub);
   store.set("pushOn", true); pushUp = true; await pushSend(true);
 }
 async function pushDisable(){
@@ -2263,7 +2286,14 @@ async function pushBox(box, relist){
     <label style="display:block;margin-top:4px"><input type="checkbox" id="pxR" ${m.result ? "checked" : ""}> Výsledek hned po zveřejnění (inflace, sazby, zaměstnanost…)</label>` : ""}
     <span id="pxMsg"></span>`);
   const msg = t => { const s = box.querySelector("#pxMsg"); if (s) s.innerHTML = "<br>" + esc(t); };
-  const on = (id, f) => { const x = box.querySelector(id); if (x) x.onclick = async () => { x.disabled = true; try { await f(); } catch (e) { x.disabled = false; msg(/^(old|no-kv|key|\d+)$/.test(e.message) ? pushErrTxt(e) : e.message); } }; };
+  const help = e => { // a refused key: either the sync does not work here, or the server remembers an old key
+    if (e.message !== "key") return;
+    const s = box.querySelector("#pxMsg"), noSync = !ghToken || /^Chyba/.test(syncStatus);
+    s.innerHTML = `<br><span style="color:${DN}">⚠️ ${esc(pushErrTxt(e))}</span>` + (noSync ? `<br><button class="xbtn" id="pxSync" style="margin-top:6px">Otevřít synchronizaci</button>`
+      : `<br>Na počítači otevři Charts, dej F5, v Alertech Zapnout a pak to tu zkus znovu. Když to odmítne i počítač: v Cloudflare otevři <b>Workers KV → charts → KV Pairs</b>, smaž řádek <b>auth</b>, počkej minutu a zapni to nejdřív na počítači a pak na mobilu.`);
+    const o = box.querySelector("#pxSync"); if (o) o.onclick = openSync;
+  };
+  const on = (id, f) => { const x = box.querySelector(id); if (x) x.onclick = async () => { x.disabled = true; try { await f(); } catch (e) { x.disabled = false; msg(/^(old|no-kv|key|\d+)$/.test(e.message) ? pushErrTxt(e) : e.message); help(e); } }; };
   on("#pxOn", async () => { await pushEnable(); await again(); });
   on("#pxOff", async () => { await pushDisable(); await again(); });
   on("#pxTest", async () => { const r = await pushApi("/push/test", {}), bad = r.res.filter(x => x.status >= 300); msg(bad.length ? "Nedoručeno: " + bad.map(x => `${x.name} (${x.status})`).join(", ") : "Odesláno, za chvíli přijde oznámení."); box.querySelector("#pxTest").disabled = false; });
@@ -2280,7 +2310,7 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("mess
   const go = new URLSearchParams(location.search).get("sym");
   if (go && /^[A-Z0-9_]+:[A-Z0-9._!-]+$/i.test(go)){ history.replaceState(null, "", location.pathname); setTimeout(() => select(go), 0); }
 }
-mySub().then(async s => { pushUp = !!s && pushOn(); if (pushUp) try { await pushApi("/push/sub", { sub: s.toJSON(), name: devName() }); } catch {} }); // the address can change over time
+mySub().then(async s => { pushUp = !!s && pushOn(); if (pushUp) try { if (syncing) await syncing; await pushApi("/push/sub", { sub: s.toJSON(), name: devName() }); keyWorks(); } catch (e) { if (e.message === "key") keyBack(); } }); // the address can change over time
 
 // ----- Macro calendar (from the worker) in the Calendar window -----
 let macroC = { at:0, ev:[] };
