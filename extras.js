@@ -426,8 +426,8 @@ function openPerf(){
       requestAnimationFrame(async () => {
         const cont = box.querySelector("[data-c]");
         const moneyFmt = v => base === "CZK" ? Math.round(v).toLocaleString("cs-CZ") + " Kč" : fmt(v, 0) + " $";
-        const ch = LC.createChart(cont, { autoSize:true, layout:{ background:{ type:"solid", color:"#0f1117" }, textColor:"#9aa1b2", fontSize:11 },
-          grid:{ vertLines:{ color:"#161a23" }, horzLines:{ color:"#161a23" } }, rightPriceScale:{ borderColor:"#262b38" },
+        const ch = LC.createChart(cont, { autoSize:true, layout:{ background:{ type:"solid", color:"#090c14" }, textColor:"#9aa1b2", fontSize:11 },
+          grid:{ vertLines:{ color:"#121826" }, horzLines:{ color:"#121826" } }, rightPriceScale:{ borderColor:"#262b38" },
           timeScale:{ borderColor:"#262b38", rightBarStaysOnScroll:true }, localization:{ locale:"cs-CZ", priceFormatter: mode === "czk" ? moneyFmt : v => (v > 0 ? "+" : "") + v.toFixed(1) + " %" } });
         charts.push(ch);
         if (mode === "czk"){
@@ -817,8 +817,8 @@ async function loadMini(m){
   if (!m.box.isConnected) return;
   m.msg.style.display = "none";
   if (m.chart) m.chart.remove();
-  m.chart = LC.createChart(m.cbox, { autoSize:true, layout:{ background:{ type:"solid", color:"#0f1117" }, textColor:"#9aa1b2", fontSize:10 },
-    grid:{ vertLines:{ color:"#161a23" }, horzLines:{ color:"#161a23" } }, rightPriceScale:{ borderColor:"#262b38" },
+  m.chart = LC.createChart(m.cbox, { autoSize:true, layout:{ background:{ type:"solid", color:"#090c14" }, textColor:"#9aa1b2", fontSize:10 },
+    grid:{ vertLines:{ color:"#121826" }, horzLines:{ color:"#121826" } }, rightPriceScale:{ borderColor:"#262b38" },
     timeScale:{ borderColor:"#262b38", timeVisible: INTRADAY(m.cfg.tf), rightOffset:4, rightBarStaysOnScroll:true }, crosshair:{ mode:0 }, localization:{ locale:"cs-CZ" } });
   const cs = m.chart.addSeries(LC.CandlestickSeries, { upColor:UP, downColor:DN, borderVisible:false, wickUpColor:UP, wickDownColor:DN });
   cs.setData(mb.map(b => ({ time:b.time, open:b.open, high:b.high, low:b.low, close:b.close })));

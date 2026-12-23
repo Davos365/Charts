@@ -345,7 +345,7 @@
     /* Chart page */
     #mBar { bottom:0; padding-bottom:max(10px, calc(var(--sb) - 13px)); background:none; }
     #chartWrap { margin-bottom:calc(64px + max(10px, calc(var(--sb) - 13px))); }
-    #mHead { background:linear-gradient(180deg, #131c35, #0f1117); }
+    #mHead { background:linear-gradient(180deg, #131c35, #090c14); }
     /* Sheets and pages */
     #sheet { bottom:0; background:radial-gradient(100% 60% at 0% 0%, #1b3a7a40, transparent 70%), #10141e; border-top:1px solid var(--glassLine); }
     dialog[open], dialog.page[open] { bottom:0; height:auto; }
@@ -356,6 +356,48 @@
     dialog .primary, .add .primary { background:var(--neon); border:0; }
   }
   @media (max-width: 760px) and (prefers-reduced-transparency: reduce) { #mTabs, body.m-list #mTabs, #mMini, .pill { background:#1b2130; } }
+  /* Glass look, both sizes: colours of the canvas and small controls */
+  :root { --bg:#090c14; --panel:#121724; --line:#232a3b; }
+  input, select { background:#ffffff0a; border-color:#ffffff1f; border-radius:9px; transition:border-color .15s, box-shadow .15s; }
+  input:focus, select:focus { outline:none; border-color:#4aa8ff; box-shadow:0 0 0 3px #3d7bfd33; }
+  option { background:#141926; color:var(--text); }
+  .primary { background:var(--neon); border-radius:9px; box-shadow:0 4px 16px #3d7bfd40; }
+  #chartWrap::after { content:""; position:absolute; inset:0; z-index:1; pointer-events:none; background:radial-gradient(70% 55% at 12% 0%, #2f6bff17, transparent 70%), radial-gradient(60% 50% at 95% 100%, #8b4dff14, transparent 70%); }
+  .toast { background:#1a2032d9; border-color:#ffffff29; border-radius:14px; -webkit-backdrop-filter:blur(16px) saturate(180%); backdrop-filter:blur(16px) saturate(180%); box-shadow:0 12px 32px #000a, inset 0 1px 0 #ffffff26; }
+  #liveDot { position:absolute; left:0; top:0; width:8px; height:8px; margin:-4px 0 0 -4px; border-radius:50%; z-index:2; pointer-events:none; display:none; background:currentColor; box-shadow:0 0 10px currentColor; }
+  #liveDot::after { content:""; position:absolute; inset:0; border-radius:50%; border:1.5px solid currentColor; animation:ldot 2.2s ease-out infinite; }
+  @keyframes ldot { from { transform:scale(1); opacity:.8; } to { transform:scale(3.6); opacity:0; } }
+  @media (prefers-reduced-motion: reduce) { #liveDot::after { animation:none; opacity:0; } }
+  /* Computer: panels float on a dark background with a blue and violet glow */
+  @media (min-width: 761px) {
+    :root { --card:linear-gradient(180deg, #ffffff0d, #ffffff05), #0f1420c7; }
+    body { background:radial-gradient(55% 60% at 0% 0%, #1d47a859, transparent 70%), radial-gradient(45% 55% at 100% 0%, #6a35c447, transparent 70%), radial-gradient(50% 50% at 70% 100%, #0c5f8a38, transparent 70%), #06080e; background-attachment:fixed; }
+    .app { background:none; padding:8px; gap:8px; }
+    header.top, nav.left, aside, .bottom { background:var(--card); border:1px solid #ffffff17; border-radius:16px; box-shadow:0 8px 28px #0006, inset 0 1px 0 #ffffff1c; }
+    header.top { padding:6px 12px; }
+    #chartWrap { border:1px solid #ffffff17; border-radius:16px; overflow:hidden; box-shadow:0 8px 28px #0006; }
+    aside { overflow:clip; overflow-clip-margin:6px; }
+    .btn, .lb { border-radius:9px; transition:background .15s, color .15s, box-shadow .15s; }
+    .btn:hover, .lb:hover { background:#ffffff14; color:#fff; }
+    .btn.on, .lb.on { color:#fff; background:linear-gradient(180deg, #4a8cff52, #3d7bfd2b); box-shadow:inset 0 1px 0 #ffffff33, 0 0 14px #3d7bfd59; }
+    .lb.on svg { color:#6cc8ff; }
+    .sep, .lsep { background:#ffffff17; }
+    #list li.row { border-radius:10px; margin:0 6px; padding-left:6px; }
+    #list li.row:hover { background:#ffffff0d; }
+    #list li.row.on { background:linear-gradient(90deg, #3d7bfd38, #3d7bfd0d); border-left-color:#5cc8ff; }
+    #list, #info { scrollbar-width:thin; scrollbar-color:#ffffff26 transparent; }
+    #infoDrag { border-top-color:#ffffff17; }
+    .fly, .pop, #selBar, #hintBar, #tvNote { background:#141a29c9; border-color:#ffffff24; border-radius:14px; -webkit-backdrop-filter:blur(18px) saturate(180%); backdrop-filter:blur(18px) saturate(180%); box-shadow:0 16px 44px #000b, inset 0 1px 0 #ffffff26; }
+    .flyI, .pop button { border-radius:9px; } .flyI:hover, .pop button:hover { background:#ffffff14; }
+    dialog { background:radial-gradient(70% 50% at 0% 0%, #2456c740, transparent 70%), radial-gradient(60% 45% at 100% 0%, #6a35c433, transparent 70%), #0f1422e0; border-color:#ffffff24; border-radius:20px; -webkit-backdrop-filter:blur(26px) saturate(170%); backdrop-filter:blur(26px) saturate(170%); box-shadow:0 30px 80px #000c, inset 0 1px 0 #ffffff2b; }
+    dialog::backdrop { background:#04060b8c; }
+    dialog header { border-bottom-color:#ffffff14; }
+    dialog .body { scrollbar-width:thin; scrollbar-color:#ffffff26 transparent; }
+    .xsum div, .why, .xbtn, .xpos, .avail button, .tpl span, .card .xpos { background-color:#ffffff0a; border-color:#ffffff1c; border-radius:11px; }
+    .xbtn:hover, .avail button:hover { border-color:#5cc8ff; box-shadow:0 0 14px #3d7bfd40; }
+    .xt td { border-bottom-color:#ffffff0f; } .xt th { border-bottom-color:#ffffff1c; } .xt tr.click:hover td { background:#ffffff0d; }
+  }
+  @media (min-width: 761px) and (prefers-reduced-transparency: reduce) { header.top, nav.left, aside, .bottom, .fly, .pop, dialog { background:#121724; } }
 </style>
 </head>
 <body>
@@ -404,6 +446,7 @@
   <div id="chartWrap">
     <div id="chart"></div>
     <svg id="liq" xmlns="http://www.w3.org/2000/svg"></svg>
+    <i id="liveDot"></i>
     <svg id="draw" xmlns="http://www.w3.org/2000/svg"></svg>
     <div id="legend"></div>
     <div id="selBar">
@@ -793,7 +836,7 @@ async function tvFallback(reason){
   $("chart").innerHTML = `<div id="tvc" data-key="${esc(key)}" style="position:absolute;inset:0"></div>`;
   new TradingView.widget({
     container_id:"tvc", autosize:true, symbol: alt || current, interval:TV_INTERVAL[interval] || "D",
-    timezone:"Europe/Prague", theme:"dark", style:"1", locale:"cs", backgroundColor:"#0f1117",
+    timezone:"Europe/Prague", theme:"dark", style:"1", locale:"cs", backgroundColor:"#090c14",
     hide_side_toolbar: mobile(), hide_top_toolbar: mobile(), allow_symbol_change:false, withdateranges: !mobile(),
     studies: inds.filter(i => TV_STUDY[i.type]).map(i => TV_STUDY[i.type](paramsOf(i))),
   });
@@ -834,10 +877,10 @@ function drawChart(){
   const intr = INTRADAY(interval);
   chart = LC.createChart($("chart"), {
     autoSize: true,
-    layout: { background: { type: "solid", color: "#0f1117" }, textColor: "#9aa1b2", fontSize: 11, panes: { separatorColor: "#262b38", separatorHoverColor: "#3d7bfd33" } },
-    grid: { vertLines: { color: "#1a1e29" }, horzLines: { color: "#1a1e29" } },
-    rightPriceScale: { borderColor: "#262b38", mode: scaleMode },
-    timeScale: { borderColor: "#262b38", timeVisible: intr, secondsVisible: false, rightOffset: 6, rightBarStaysOnScroll: true }, // zoom keeps the right edge (like TradingView), so zooming out reveals older candles
+    layout: { background: { type: "solid", color: "#090c14" }, textColor: "#9aa1b2", fontSize: 11, panes: { separatorColor: "#1e2536", separatorHoverColor: "#3d7bfd33" } },
+    grid: { vertLines: { color: "#121826" }, horzLines: { color: "#121826" } },
+    rightPriceScale: { borderColor: "#1e2536", mode: scaleMode },
+    timeScale: { borderColor: "#1e2536", timeVisible: intr, secondsVisible: false, rightOffset: 6, rightBarStaysOnScroll: true }, // zoom keeps the right edge (like TradingView), so zooming out reveals older candles
     crosshair: { mode: magnet ? 1 : 0 },
     localization: { locale: "cs-CZ" },
   });
@@ -883,7 +926,7 @@ function drawChart(){
         // Shaded channel: area at the upper level, then an area in the background colour at the lower level
         const hi = chart.addSeries(LC.AreaSeries, { ...quiet, lineVisible:false, lineColor:"transparent", topColor: part.color + "26", bottomColor: part.color + "26" }, target);
         hi.setData(bars.map(b => ({ time:b.time, value:part.hi })));
-        s = chart.addSeries(LC.AreaSeries, { ...quiet, lineVisible:false, lineColor:"transparent", topColor:"#0f1117", bottomColor:"#0f1117" }, target);
+        s = chart.addSeries(LC.AreaSeries, { ...quiet, lineVisible:false, lineColor:"transparent", topColor:"#090c14", bottomColor:"#090c14" }, target);
         s.setData(bars.map(b => ({ time:b.time, value:part.lo })));
       } else if (part.kind === "zone"){
         const on1 = part.above ? "#26a69a77" : "#ef535777", on2 = part.above ? "#26a69a10" : "#ef535010", off = "rgba(0,0,0,0)";
@@ -1603,7 +1646,7 @@ function renderDrawings(W, H){
     s += `<g>${body}${o.hit}${drawLabel(d, P, W)}`;
     if (o.sel && TOOL[d.type].n !== 0 && !d.locked && !lockAll) P.forEach(([x, y], k) => {
       const hy = d.type === "vline" ? H/2 : y, hx = (d.type === "hline") ? W/2 : x;
-      s += `<circle class="handle" data-id="${d.id}" data-pt="${k}" cx="${hx}" cy="${hy}" r="6" fill="#0f1117" stroke="${d.color}" stroke-width="2"/>`;
+      s += `<circle class="handle" data-id="${d.id}" data-pt="${k}" cx="${hx}" cy="${hy}" r="6" fill="#090c14" stroke="${d.color}" stroke-width="2"/>`;
     });
     s += `</g>`;
   }
@@ -1611,14 +1654,20 @@ function renderDrawings(W, H){
 }
 
 let drawSig = "";
+// Glowing dot at the current price (last candle)
+function placeDot(W, H){
+  const d = $("liveDot"), b = bars[bars.length - 1], x = X(bars.length - 1), y = Y(b.close), ok = x != null && y != null && x >= 0 && x <= W && y >= 0 && y <= H;
+  d.style.display = ok ? "block" : "none"; if (!ok) return;
+  d.style.transform = `translate(${x}px, ${y}px)`; d.style.color = b.open != null && b.close < b.open ? "#ff6b6b" : "#3fe0c5";
+}
 function drawLoop(){
   requestAnimationFrame(drawLoop);
-  if (!chart || !mainSeries || document.hidden || !bars.length) return;
+  if (!chart || !mainSeries || document.hidden || !bars.length){ if (!chart && drawSig){ drawSig = ""; $("liveDot").style.display = "none"; } return; }
   const r = chart.timeScale().getVisibleLogicalRange();
   const W = chart.timeScale().width(), H = chart.panes()[0].getHeight();
   const sig = [r && r.from, r && r.to, W, H, mainSeries.priceToCoordinate(bars[bars.length-1].close), mainSeries.priceToCoordinate(bars[bars.length-1].close * 0.5), drawVer, selected].join("|");
   if (sig === drawSig) return;
-  drawSig = sig; renderDrawings(W, H); renderLiq(W, H);
+  drawSig = sig; renderDrawings(W, H); renderLiq(W, H); placeDot(W, H);
 }
 
 // Liquidity levels: active = dashed (red above price, green below) with a price tag; swept = grey dotted up to the sweep
