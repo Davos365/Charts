@@ -2262,7 +2262,7 @@ async function pushPull(){
   if (!pushOn() || Date.now() - srv.tried < 50e3) return;
   srv.tried = Date.now();
   try {
-    const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, alerts: s.alerts }; pushErr = ""; if (s.devices) keyWorks();
+    const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, names: s.names, alerts: s.alerts }; pushErr = ""; if (s.devices) keyWorks();
     if (s.mkt === false && Date.now() - (pushPull.mk || 0) > 5 * 60e3){ pushPull.mk = Date.now(); pushSend(true); } // the Worker was just updated: give it the settings the old code did not keep
     let ch = false;
     for (const a of alerts){
@@ -2344,6 +2344,7 @@ async function pushBox(box, relist){
   const k = mktSet();
   const m = store.get("pushMacro", { morning:true, result:true }), waiting = pushOn() && srv.alerts > 0 && pushSent && Date.now() - pushSent.t > 6 * 60e3 && Date.now() - srv.run > 45 * 60e3;
   draw(`${sub ? `✅ Na tomto zařízení zapnuto${srv.devices > 1 ? ` (celkem zařízení: ${srv.devices})` : ""}.` : "Server hlídá ceny každé 2 minuty a pošle oznámení, i když je aplikace zavřená. Zapni zvlášť na mobilu i na počítači."}
+    ${srv.names && srv.names.length ? `<br><small style="color:var(--muted)">Přihlášená zařízení: ${srv.names.map(esc).join(", ")}</small>` : ""}
     ${srv.run && pushOn() ? `<br><small style="color:var(--muted)">Server hlídá ${srv.alerts} alertů, poslední záznam ${new Date(srv.run).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })}</small>` : ""}
     ${waiting ? `<br><span style="color:${DN}">⚠️ Server ceny nekontroluje – zkontroluj ve Workeru Cron Trigger */2 * * * *.</span>` : ""}
     ${pushErr && pushOn() ? `<br><span style="color:${DN}">⚠️ ${esc(pushErr)}</span>` : ""}
@@ -2351,6 +2352,7 @@ async function pushBox(box, relist){
     <div class="xrow" style="margin:8px 0 4px">${sub ? '<button class="xbtn" id="pxTest">Poslat zkušební</button><button class="xbtn" id="pxOff">Vypnout tady</button>' : '<button class="primary" id="pxOn">Zapnout na tomto zařízení</button>'}</div>
     ${pushOn() ? `<label style="display:block;margin-top:6px"><input type="checkbox" id="pxM" ${m.morning ? "checked" : ""}> Ráno přehled, jaká makrodata dnes vyjdou</label>
     <label style="display:block;margin-top:4px"><input type="checkbox" id="pxR" ${m.result ? "checked" : ""}> Výsledek hned po zveřejnění (inflace, sazby, zaměstnanost…)</label>` : ""}
+    ${pushOn() && ver === 3 ? `<div style="margin-top:8px">🆕 Je tu lepší kód pro Worker (české a přesnější zprávy, seznam zařízení). <button class="xbtn" id="pxCopy">Kopírovat nový kód</button></div>` : ""}
     ${pushOn() ? (ver >= 3 ? `<div class="heatH">Moje akcie (americké)</div>
     <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="moves" ${k.moves ? "checked" : ""}> Velký pohyb o <select data-mk="thr" style="padding:2px 4px;font-size:13px">${[3, 5, 7, 10].map(n => `<option ${n === +k.thr ? "selected" : ""}>${n}</option>`).join("")}</select> % a víc, i s důvodem</label>
     <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="results" ${k.results ? "checked" : ""}> Výsledky firem hned po zveřejnění</label>

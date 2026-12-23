@@ -1,6 +1,6 @@
 // Keeps the app shell (page, icons) available so it opens like an installed app.
 // Chart data always comes live from the network.
-const CACHE = "charts-v65";
+const CACHE = "charts-v66";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-180.png", "icons/favicon-16.png", "icons/favicon-32.png", "icons/favicon-48.png", "extras.js"];
 
 self.addEventListener("install", e => {
@@ -31,6 +31,10 @@ self.addEventListener("fetch", e => {
 self.addEventListener("push", e => {
   let m; try { m = e.data.json(); } catch { m = { title: "Charts", body: e.data ? e.data.text() : "" }; }
   e.waitUntil((async () => {
+    if (m.en && m.body) { // headlines the server could not translate; at most 3 s, then show them in English
+      const cs = t => fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=cs&dt=t&q=" + encodeURIComponent(t)).then(r => r.json()).then(j => j[0].map(x => x[0]).join(""));
+      await Promise.race([Promise.all(m.en.map(async t => { try { m.body = m.body.replace(t, await cs(t)); } catch {} })), new Promise(r => setTimeout(r, 3000))]);
+    }
     await self.registration.showNotification(m.title, { body: m.body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: m.tag, renotify: !!m.tag, data: { sym: m.sym || "", go: m.go || "" } });
     (await self.clients.matchAll({ type: "window" })).filter(c => c.visibilityState === "visible").forEach(c => c.postMessage({ push: m }));
   })());

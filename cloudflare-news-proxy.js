@@ -50,7 +50,7 @@ const putJ = (env, k, v) => env.DATA.put(k, JSON.stringify(v));
 async function api(path, req, env, json) {
   if (path === "/macro") return json({ events: await macroEvents(Date.now() - 864e5, Date.now() + 14 * 864e5) });
   if (!env.DATA) return json({ error: "no-kv" }, 501); // the KV namespace is not bound yet
-  if (path === "/push/info") return json({ v: 3, vapid: (await vapidKeys(env)).pub });
+  if (path === "/push/info") return json({ v: 4, vapid: (await vapidKeys(env)).pub });
 
   // The key is made by the app and synced only between your devices. The first device that registers sets it.
   const key = req.headers.get("X-Key") || "";
@@ -58,7 +58,7 @@ async function api(path, req, env, json) {
   const hash = b64(new Uint8Array(await crypto.subtle.digest("SHA-256", utf(key)))), known = await env.DATA.get("auth");
   if (known && known !== hash) return json({ error: "key" }, 401);
 
-  if (path === "/push/state") { const cfg = await getJ(env, "cfg", { alerts: [] }); return json({ ...(await getJ(env, "state", { a: {} })), devices: (await getJ(env, "subs", [])).length, alerts: cfg.alerts.length, mkt: !!cfg.mkt }); }
+  if (path === "/push/state") { const cfg = await getJ(env, "cfg", { alerts: [] }), subs = await getJ(env, "subs", []); return json({ ...(await getJ(env, "state", { a: {} })), devices: subs.length, names: subs.map(s => s.name), alerts: cfg.alerts.length, mkt: !!cfg.mkt }); }
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const text = await req.text(); if (text.length > 200000) return json({ error: "size" }, 413);
   const body = JSON.parse(text || "{}");
@@ -223,16 +223,20 @@ const MCOLS = ["close", "change", "premarket_change", "postmarket_change", "curr
 const sgn = v => (v > 0 ? "+" : "−") + String(Math.abs(v).toFixed(1)).replace(".", ",") + " %";
 const bil = v => v >= 1e9 ? (v / 1e9).toFixed(1).replace(".", ",") + " mld." : Math.round(v / 1e6) + " mil.";
 const versus = (a, f) => a == null || f == null ? "" : a > f ? " ✅ nad odhadem " : a < f ? " ❌ pod odhadem " : " přesně podle odhadu ";
-const ROUNDUP = /(stocks? (to watch|rise|fall|gain|drop|rally|slump|move)|sector update|market (wrap|update|movers|close)|midday|pre-?market|top (stories|movers|gainers|losers)|movers|stock market today|futures|dow |s&p 500| vs\.? |better (stock|buy|investment)|which stock)/i;
-async function whyMove(sym, desc) { // the newest headline about the company itself, in Czech
+const ROUNDUP = /(stocks (to watch|rise|fall|gain|drop|rally|slump|move)|sector update|market (wrap|update|movers|close)|midday|pre-?market|top (stories|movers|gainers|losers)|movers|stock market today|futures|dow |s&p 500| vs\.? |better (stock|buy|investment)|which stock)/i;
+const UPW = /\b(rise|rises|rising|rose|jumps?|jumped|soars?|soared|surges?|surged|gains?|gained|rally|rallies|rallied|climbs?|climbed|pops|popped|higher)\b/i;
+const DOWNW = /\b(falls?|falling|fell|drops?|dropped|plunges?|plunged|sinks?|sank|tumbles?|tumbled|slumps?|slumped|slides?|slid|slips?|slipped|sell-?off|lower|down)\b/i;
+const OPINION = /(should (investors|you|i)\b|is it (time|too late)|time to buy|heading into 20\d\d|prediction|where will|millionaire|\d+ (reasons?|stocks?)\b)/i;
+// The newest headline about the company that does not contradict the move: { cs }, or { en } when the translator refuses the server
+async function whyMove(sym, desc, v) {
   try {
-    const t = sym.split(":")[1], first = String(desc || "").split(/[\s,.]/)[0];
+    const t = sym.split(":")[1], first = String(desc || "").split(/[\s,.]/)[0], same = v > 0 ? UPW : DOWNW, against = v > 0 ? DOWNW : UPW;
     const j = await (await fetch(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(t.replace(/\./g, "-"))}&quotesCount=0&newsCount=12`, { headers: { "User-Agent": UA } })).json();
     const about = s => (first.length > 2 && s.toLowerCase().includes(first.toLowerCase())) || new RegExp(`(^|[^A-Za-z])${t.replace(/\W/g, "")}([^A-Za-z]|$)`).test(s);
-    const n = (j.news || []).filter(x => Date.now() / 1000 - x.providerPublishTime < 36 * 3600 && about(x.title) && !ROUNDUP.test(x.title)).sort((a, b) => b.providerPublishTime - a.providerPublishTime)[0];
-    if (!n) return "";
-    try { const r = await (await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=cs&dt=t&q=" + encodeURIComponent(n.title))).json(); return r[0].map(x => x[0]).join(""); } catch { return n.title; }
-  } catch { return ""; }
+    const n = (j.news || []).filter(x => Date.now() / 1000 - x.providerPublishTime < 36 * 3600 && about(x.title) && !ROUNDUP.test(x.title) && !OPINION.test(x.title) && (same.test(x.title) || !against.test(x.title))).sort((a, b) => b.providerPublishTime - a.providerPublishTime)[0];
+    if (!n) return {};
+    try { const r = await (await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=cs&dt=t&q=" + encodeURIComponent(n.title))).json(); return { cs: r[0].map(x => x[0]).join("") }; } catch { return { en: n.title }; }
+  } catch { return {}; }
 }
 async function checkMarket(env, set, now) {
   const watch = (set.watch || []).filter(x => US.test(x[0])).slice(0, 200); if (!watch.length || !(set.moves || set.results || set.open)) return [];
@@ -268,9 +272,9 @@ async function checkMarket(env, set, now) {
     st.mv[q.sym] = { d, lv, s: Math.sign(v) }; moved.push({ ...q, v, when: pre ? " před otevřením" : post ? " po zavření" : "" });
   }
   moved.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
-  const why = await Promise.all(moved.slice(0, 4).map(q => whyMove(q.sym, q.description)));
-  if (moved.length > 3) out.push({ title: `⚡ ${moved.length} tvých akcií se výrazně hýbe`, body: moved.slice(0, 8).map((q, i) => `${q.name} ${sgn(q.v)}${why[i] && i < 2 ? " – " + why[i] : ""}`).join("\n"), tag: "moves" });
-  else moved.forEach((q, i) => out.push({ title: `${q.v > 0 ? "🚀" : "🔻"} ${q.name} ${sgn(q.v)}${q.when}`, body: why[i] || "Bez čerstvé zprávy o firmě, může jít o pohyb trhu nebo sektoru.", tag: "mv" + q.sym, sym: q.sym }));
+  const why = await Promise.all(moved.slice(0, 4).map(q => whyMove(q.sym, q.description, q.v))), txt = i => why[i] ? why[i].cs || why[i].en || "" : "", en = why.map(w => w.en).filter(Boolean); // English ones get translated on the device
+  if (moved.length > 3) out.push({ title: `⚡ ${moved.length} tvých akcií se výrazně hýbe`, body: moved.slice(0, 8).map((q, i) => `${q.name} ${sgn(q.v)}${txt(i) && i < 2 ? " – " + txt(i) : ""}`).join("\n"), tag: "moves", en });
+  else moved.forEach((q, i) => out.push({ title: `${q.v > 0 ? "🚀" : "🔻"} ${q.name} ${sgn(q.v)}${q.when}`, body: txt(i) || "Bez čerstvé zprávy o firmě, může jít o pohyb trhu nebo sektoru.", tag: "mv" + q.sym, sym: q.sym, en: en.filter(t => t === txt(i)) }));
   // Summary half an hour before the open; on a holiday no stock is in the pre-market session
   if (set.open && session && ny.min >= 540 && ny.min < 568 && st.open !== ny.day && rows.some(q => /^pre/.test(q.current_session || ""))) {
     st.open = ny.day;
