@@ -208,7 +208,7 @@ async function importFiles(files){
   const XLSX = await loadXlsx();
   const report = [];
   for (const f of files){
-    const wb = XLSX.read(await f.arrayBuffer(), { type:"array", sheets:["Portfolio", "Portfolio History", "Teze"] });
+    const wb = XLSX.read(await f.arrayBuffer(), { type:"array", sheets:["Portfolio", "Portfolio History", "Teze", "Transakce"] });
     if (wb.Sheets["Teze"]) { try { report.push(`${f.name}: ${await importTeze(wb.Sheets["Teze"], XLSX)}`); } catch (e) { report.push(`${f.name}: teze se nepodařilo načíst (${e.message || e})`); } }
     const ws = wb.Sheets["Portfolio"]; if (!ws){ if (!wb.Sheets["Teze"]) report.push(`${f.name}: chybí list „Portfolio“`); continue; }
     const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
@@ -233,6 +233,8 @@ async function importFiles(files){
       const prev = pf[s]; if (prev){ const tq = prev.qty + p.qty; prev.cost = (prev.cost * prev.qty + p.cost * p.qty) / tq; prev.qty = tq; } else pf[s] = { qty: p.qty, cost: p.cost, costCur }; }
     portfolios[name] = pf;
     pfMeta[name] = { base: Object.values(pf).some(h => h.costCur === "CZK") ? "CZK" : "USD" };
+    // Every purchase and sale (sheet "Transakce") → small dots in the chart
+    if (wb.Sheets["Transakce"]) { try { const n = await importTrades(name, wb.Sheets["Transakce"], XLSX); if (n) report.push(`<b>${esc(name)}</b>: ${n} obchodů do grafu`); } catch (e) { report.push(`${esc(name)}: obchody se nepodařilo načíst (${esc(e.message || String(e))})`); } }
     // Daily history (Date, Cumulative Cost, Market Value) → performance chart
     const hs = wb.Sheets["Portfolio History"];
     if (hs){
@@ -264,6 +266,81 @@ async function importFiles(files){
   return report;
 }
 
+// ---- Purchases and sales: { portfolio: { symbol: [[day, "b" | "s", pieces, price, currency]] } } ----
+let trades = store.get("trades", {}), trShow = store.get("trShow", true), trHits = [];
+async function importTrades(name, ws, XLSX){
+  const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null }), up = c => String(c == null ? "" : c).trim().toUpperCase();
+  const hi = rows.findIndex(r => r && r.some(c => up(c) === "TICKER") && r.some(c => up(c) === "TRANSACTION")); if (hi < 0) return 0;
+  const H = rows[hi].map(up), [cD, cT, cX, cQ, cP, cC, cR] = ["DATE", "TICKER", "TRANSACTION", "QUANTITY", "UNIT AMOUNT", "CURRENCY", "STOCK SPLIT RATIO"].map(n => H.indexOf(n));
+  if ([cD, cT, cX, cQ, cP].some(c => c < 0)) return 0;
+  const all = [];
+  for (const r of rows.slice(hi + 1)){
+    if (!r || !r[cT] || typeof r[cD] !== "number") continue;
+    const x = up(r[cX]), day = new Date(Math.round((Math.floor(r[cD]) - 25569) * 864e5)).toISOString().slice(0, 10), ticker = String(r[cT]);
+    const ratio = cR >= 0 ? +r[cR] : 1;
+    if (/SPLIT/.test(x) && ratio > 0 && ratio !== 1){ all.forEach(t => { if (t.ticker === ticker && t.day < day){ t.q *= ratio; t.p /= ratio; } }); continue; } // the chart is split-adjusted
+    const side = /^BUY|NÁKUP/.test(x) ? "b" : /^SELL|PRODEJ/.test(x) ? "s" : ""; if (!side || !(+r[cQ] > 0) || !(+r[cP] > 0)) continue;
+    all.push({ ticker, cur: cC >= 0 ? up(r[cC]) : "", day, side, q: +r[cQ], p: +r[cP] });
+  }
+  const map = await resolveTickers([...new Map(all.map(t => [t.ticker, t])).values()]), out = {}; let n = 0;
+  all.forEach(t => { const s = map[t.ticker]; if (!s) return; n++; (out[s] = out[s] || []).push([t.day, t.side, +t.q.toFixed(6), +t.p.toFixed(4), t.cur]); });
+  Object.values(out).forEach(l => l.sort((a, b) => a[0] < b[0] ? -1 : 1));
+  trades[name] = out; store.set("trades", trades); drawVer++; return n;
+}
+const tradesOf = sym => Object.keys(trades).filter(n => portfolios[n]).flatMap(n => (trades[n][sym] || []).map(([day, side, q, p, cur]) => ({ n, day, side, q, p, cur })));
+// Candle of a trade: the day / week / month it belongs to; on short intervals the candle of that day which reached the price
+function tradeBar(t){
+  const d0 = Date.parse(t.day) / 1000, n = bars.length, step = avgStep(); if (!n || d0 + 86399 < bars[0].t || d0 > bars[n - 1].t + step) return -1;
+  let lo = 0, hi = n - 1; while (lo < hi){ const m = (lo + hi + 1) >> 1; if (bars[m].t <= d0 + 86399) lo = m; else hi = m - 1; }
+  if (step >= 80000) return lo;
+  let first = lo; while (first > 0 && bars[first - 1].t >= d0) first--;
+  for (let i = first; i <= lo; i++) if (t.p >= bars[i].low && t.p <= bars[i].high) return i;
+  return first;
+}
+HOOKS.overlay.push((W, H) => {
+  trHits = []; if (!trShow || !bars.length) return "";
+  const list = tradesOf(current); if (!list.length) return "";
+  const cur = (quotes[current] || {}).currency, g = {};
+  for (const t of list){ const i = tradeBar(t); if (i >= 0) (g[i + t.side] = g[i + t.side] || { i, side: t.side, l: [] }).l.push(t); } // one dot per candle and side, all portfolios together
+  let s = "";
+  for (const k in g){
+    const o = g[k], b = bars[o.i], ok = o.l.filter(t => !cur || !t.cur || t.cur === cur), q = ok.reduce((a, t) => a + t.q, 0);
+    const p = q ? Math.min(b.high, Math.max(b.low, ok.reduce((a, t) => a + t.q * t.p, 0) / q)) : b.close, x = X(o.i), y = Y(p);
+    if (x == null || y == null || x < 0 || x > W || y < 0 || y > H) continue;
+    trHits.push({ x, y, l: o.l });
+    s += `<circle cx="${x}" cy="${y}" r="3.6" fill="${o.side === "b" ? "#5cffd9" : "#ff5c8a"}" stroke="#090c14" stroke-width="1.6"/>`;
+  }
+  return s;
+});
+const trRow = t => `<span style="color:${t.side === "b" ? "#5cffd9" : "#ff5c8a"}">●</span> ${t.side === "b" ? "Nákup" : "Prodej"} <b>${qtyFmt(t.q)} ks</b> za ${fmt(t.p)} ${esc(t.cur || "")} · <span style="color:${pfColor(t.n)}">${esc(t.n)}</span>`;
+const csDay = d => new Date(d + "T12:00").toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric", year:"numeric" });
+// Details above the dot: mouse over it, or a tap on the phone
+const trTip = el("div"), trBox = $("liq").parentNode; trBox.appendChild(trTip);
+trTip.style.cssText = "position:absolute;z-index:6;display:none;pointer-events:none;max-width:260px;padding:8px 11px;border-radius:11px;font-size:12.5px;line-height:1.5;background:#121826ee;border:1px solid #ffffff26;box-shadow:0 8px 26px #0009";
+function trPoint(e, r){
+  const o = $("liq").getBoundingClientRect(), x = e.clientX - o.left, y = e.clientY - o.top; let best = null, bd = r;
+  if (tool === "cursor") for (const h of trHits){ const d = Math.hypot(h.x - x, h.y - y); if (d < bd){ bd = d; best = h; } }
+  if (!best){ trTip.style.display = "none"; return; }
+  trTip.innerHTML = [...new Set(best.l.map(t => t.day))].map(d => `<small style="color:var(--muted)">${csDay(d)}</small><br>` + best.l.filter(t => t.day === d).map(trRow).join("<br>")).join("<br>");
+  trTip.style.display = "block"; const w = trTip.offsetWidth, h = trTip.offsetHeight, W = trBox.clientWidth;
+  trTip.style.left = Math.max(4, Math.min(W - w - 4, best.x - w / 2)) + "px"; trTip.style.top = (best.y - h - 12 > 0 ? best.y - h - 12 : best.y + 12) + "px";
+}
+trBox.addEventListener("pointermove", e => { if (e.pointerType === "mouse") trPoint(e, 9); else trTip.style.display = "none"; }, true);
+trBox.addEventListener("pointerleave", e => { if (e.pointerType === "mouse") trTip.style.display = "none"; });
+trBox.addEventListener("click", e => trPoint(e, matchMedia("(pointer:coarse)").matches ? 18 : 9), true);
+// Card: number of trades, list, on/off
+HOOKS.infoExtra.push(() => { const l = tradesOf(current); if (!l.length) return ""; const b = l.filter(t => t.side === "b").length, s = l.length - b;
+  return `<div style="margin-top:6px;font-size:12.5px"><a href="#" data-trades style="color:var(--accent)">Obchody</a> <span style="color:#5cffd9">●</span> ${b} <span style="color:#ff5c8a">●</span> ${s}</div>`; });
+document.addEventListener("click", e => { if (e.target.closest && e.target.closest("[data-trades]")){ e.preventDefault(); openTrades(current); } });
+const trCheck = () => `<label style="display:inline-block;font-size:13px"><input type="checkbox" data-trshow ${trShow ? "checked" : ""}> Nákupy a prodeje v grafu (tečky)</label>`;
+document.addEventListener("change", e => { if (e.target.matches && e.target.matches("[data-trshow]")){ trShow = e.target.checked; store.set("trShow", trShow); drawVer++; } });
+function openTrades(sym){
+  modal("Obchody – " + symOf(sym)[1], b => {
+    const l = tradesOf(sym).sort((a, c) => a.day < c.day ? 1 : -1), last = (quotes[sym] || {}).close, cur = (quotes[sym] || {}).currency;
+    b.innerHTML = trCheck() + `<table class="xt" style="margin-top:10px"><thead><tr><th>Datum</th><th>Obchod</th><th>Kusů</th><th>Cena</th><th title="Dnešní cena proti ceně obchodu">Cena od té doby</th></tr></thead><tbody>${l.map(t => { const c = last && (!t.cur || t.cur === cur) ? (last / t.p - 1) * 100 : null; return `<tr><td>${csDay(t.day)}<br><small style="color:${pfColor(t.n)}">${esc(t.n)}</small></td><td><span style="color:${t.side === "b" ? "#5cffd9" : "#ff5c8a"}">●</span> ${t.side === "b" ? "nákup" : "prodej"}</td><td>${qtyFmt(t.q)}</td><td>${fmt(t.p)}</td><td class="${cls(c)}">${c == null ? "–" : sign(c) + " %"}</td></tr>`; }).join("")}</tbody></table>`;
+  });
+}
+
 function openPortfolio(){
   modal("Portfolio", (b, re) => {
     const names = pfNames(); if (pfView !== "Vše" && !portfolios[pfView]) pfView = "Vše";
@@ -292,12 +369,13 @@ function openPortfolio(){
         <td>${tot.v && r.valueCZK ? fmt(r.valueCZK / tot.v * 100, 1) + " %" : "–"}</td><td>${divYear(r) ? czk(divYear(r)) : "–"}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="xnote">${names.length ? "V tomto portfoliu zatím nic není." : "Zatím žádné portfolio."} Importuj své soubory ze Stocktrackeru (list „Portfolio“), nebo u akcie v seznamu klikni na <b>⋯ → Zadat pozici</b>.</p>`) +
       (pending > 0 ? `<p class="xnote">Načítám ceny pro ${pending} pozic…</p>` : "") +
+      (Object.keys(trades).length ? `<p style="margin:12px 0 0">${trCheck()}</p>` : names.length ? `<p class="xnote">🆕 Naimportuj znovu svoje soubory ze Stocktrackeru a v grafu uvidíš tečky, kde jsi nakoupil a prodal.</p>` : "") +
       `<p class="xnote">P/L se počítá v Kč: aktuální hodnota (kurz dnes) minus nákupní cena. U portfolií vedených v Kč (Stocktracker se základní měnou CZK) tak zahrnuje i vliv kurzu, stejně jako ve Stocktrackeru. Import čte soubor jen v tomto zařízení, nic se nikam neposílá.</p>`;
     b.querySelectorAll("[data-pf]").forEach(x => x.onclick = () => { pfView = x.dataset.pf; store.set("pfView", pfView); re(); });
     b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => editHolding(tr.dataset.s, pfView !== "Vše" ? pfView : null));
     const al = b.querySelector("#pfAlloc"); if (al) al.onclick = ev => { ev.preventDefault(); openAlloc(pfView); };
     b.querySelector("#pfNew").onclick = () => { const n = prompt("Název nového portfolia:"); if (n && n.trim()){ portfolios[n.trim()] = portfolios[n.trim()] || {}; pfView = n.trim(); savePf(); re(); } };
-    const del = b.querySelector("#pfDel"); if (del) del.onclick = () => { if (confirm(`Smazat portfolio „${pfView}“?`)){ delete portfolios[pfView]; pfView = "Vše"; savePf(); re(); } };
+    const del = b.querySelector("#pfDel"); if (del) del.onclick = () => { if (confirm(`Smazat portfolio „${pfView}“?`)){ delete portfolios[pfView]; delete trades[pfView]; store.set("trades", trades); pfView = "Vše"; savePf(); re(); } };
     b.querySelector("#pfImp").onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
       const exist = files.map(f => f.name.replace(/\.xlsx?$/i, "").split(" - ").pop().trim()).filter(n => portfolios[n]);
@@ -905,7 +983,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["noteTold","pushKey","pushOn","pushMacro","pushMkt","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["noteTold","trades","trShow","pushKey","pushOn","pushMacro","pushMkt","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 // Every synced key has its own time of last real change (syncStamps). Sync = read the Gist, keep the newer version of
 // each key, write the result back – so opening the app on a phone can't overwrite newer lists from the computer.
