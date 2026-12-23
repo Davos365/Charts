@@ -1,6 +1,6 @@
 // Cloudflare Worker for the Charts app. Two jobs:
 //  1) News proxy: ?u=<url> (the browser can't read these sites from davos365.github.io directly because of CORS).
-//  2) Notifications while the app is closed: every 2 minutes checks the prices of your alerts and new macro data,
+//  2) Notifications while the app is closed: every 2 minutes checks the prices of your alerts, big moves and results of your stocks and new macro data,
 //     and sends a push message to your devices. Needs a KV namespace bound as DATA and a Cron Trigger "*/2 * * * *".
 const ALLOW = ["news-headlines.tradingview.com", "news-mediator.tradingview.com", "news.google.com", "query1.finance.yahoo.com", "query2.finance.yahoo.com", "finance.yahoo.com"];
 const ORIGINS = ["https://davos365.github.io", "http://localhost:8767"];
@@ -50,7 +50,7 @@ const putJ = (env, k, v) => env.DATA.put(k, JSON.stringify(v));
 async function api(path, req, env, json) {
   if (path === "/macro") return json({ events: await macroEvents(Date.now() - 864e5, Date.now() + 14 * 864e5) });
   if (!env.DATA) return json({ error: "no-kv" }, 501); // the KV namespace is not bound yet
-  if (path === "/push/info") return json({ v: 2, vapid: (await vapidKeys(env)).pub });
+  if (path === "/push/info") return json({ v: 3, vapid: (await vapidKeys(env)).pub });
 
   // The key is made by the app and synced only between your devices. The first device that registers sets it.
   const key = req.headers.get("X-Key") || "";
@@ -58,7 +58,7 @@ async function api(path, req, env, json) {
   const hash = b64(new Uint8Array(await crypto.subtle.digest("SHA-256", utf(key)))), known = await env.DATA.get("auth");
   if (known && known !== hash) return json({ error: "key" }, 401);
 
-  if (path === "/push/state") return json({ ...(await getJ(env, "state", { a: {} })), devices: (await getJ(env, "subs", [])).length, alerts: (await getJ(env, "cfg", { alerts: [] })).alerts.length });
+  if (path === "/push/state") { const cfg = await getJ(env, "cfg", { alerts: [] }); return json({ ...(await getJ(env, "state", { a: {} })), devices: (await getJ(env, "subs", [])).length, alerts: cfg.alerts.length, mkt: !!cfg.mkt }); }
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const text = await req.text(); if (text.length > 200000) return json({ error: "size" }, 413);
   const body = JSON.parse(text || "{}");
@@ -74,7 +74,7 @@ async function api(path, req, env, json) {
   }
   if (!known) return json({ error: "key" }, 401);
   if (path === "/push/alerts") {
-    const cfg = { alerts: (body.alerts || []).slice(0, 200), macro: body.macro || {} };
+    const cfg = { alerts: (body.alerts || []).slice(0, 200), macro: body.macro || {}, mkt: body.mkt || {} };
     if (JSON.stringify(cfg) !== await env.DATA.get("cfg")) await putJ(env, "cfg", cfg);
     return json({ ok: true, alerts: cfg.alerts.length });
   }
@@ -92,6 +92,7 @@ async function tick(env, now) {
   const cfg = await getJ(env, "cfg", { alerts: [], macro: {} }), out = [];
   try { out.push(...await checkAlerts(env, cfg.alerts, now)); } catch (e) { console.log("alerts", e && e.message); }
   try { out.push(...await checkMacro(env, cfg.macro || {}, now)); } catch (e) { console.log("macro", e && e.message); }
+  try { out.push(...await checkMarket(env, cfg.mkt || {}, now)); } catch (e) { console.log("market", e && e.message); }
   if (out.length) await sendAll(env, out);
 }
 
@@ -213,6 +214,71 @@ async function checkMacro(env, set, now) {
     }
   }
   if (dirty) await putJ(env, "macro", cal);
+  return out;
+}
+
+// ---------- your stocks: big moves, earnings results, summary before the open (US stocks) ----------
+const nyTime = t => { const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).formatToParts(t).map(x => [x.type, x.value])); return { day: `${p.year}-${p.month}-${p.day}`, min: +p.hour * 60 + +p.minute, work: !/Sat|Sun/.test(p.weekday) }; };
+const MCOLS = ["close", "change", "premarket_change", "postmarket_change", "current_session", "earnings_release_date", "earnings_release_next_date", "earnings_per_share_fq", "earnings_per_share_forecast_fq", "revenue_fq", "revenue_forecast_fq", "fiscal_period_end_fq", "description"];
+const sgn = v => (v > 0 ? "+" : "−") + String(Math.abs(v).toFixed(1)).replace(".", ",") + " %";
+const bil = v => v >= 1e9 ? (v / 1e9).toFixed(1).replace(".", ",") + " mld." : Math.round(v / 1e6) + " mil.";
+const versus = (a, f) => a == null || f == null ? "" : a > f ? " ✅ nad odhadem " : a < f ? " ❌ pod odhadem " : " přesně podle odhadu ";
+const ROUNDUP = /(stocks? (to watch|rise|fall|gain|drop|rally|slump|move)|sector update|market (wrap|update|movers|close)|midday|pre-?market|top (stories|movers|gainers|losers)|movers|stock market today|futures|dow |s&p 500| vs\.? |better (stock|buy|investment)|which stock)/i;
+async function whyMove(sym, desc) { // the newest headline about the company itself, in Czech
+  try {
+    const t = sym.split(":")[1], first = String(desc || "").split(/[\s,.]/)[0];
+    const j = await (await fetch(`https://query2.finance.yahoo.com/v1/finance/search?q=${encodeURIComponent(t.replace(/\./g, "-"))}&quotesCount=0&newsCount=12`, { headers: { "User-Agent": UA } })).json();
+    const about = s => (first.length > 2 && s.toLowerCase().includes(first.toLowerCase())) || new RegExp(`(^|[^A-Za-z])${t.replace(/\W/g, "")}([^A-Za-z]|$)`).test(s);
+    const n = (j.news || []).filter(x => Date.now() / 1000 - x.providerPublishTime < 36 * 3600 && about(x.title) && !ROUNDUP.test(x.title)).sort((a, b) => b.providerPublishTime - a.providerPublishTime)[0];
+    if (!n) return "";
+    try { const r = await (await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=cs&dt=t&q=" + encodeURIComponent(n.title))).json(); return r[0].map(x => x[0]).join(""); } catch { return n.title; }
+  } catch { return ""; }
+}
+async function checkMarket(env, set, now) {
+  const watch = (set.watch || []).filter(x => US.test(x[0])).slice(0, 200); if (!watch.length || !(set.moves || set.results || set.open)) return [];
+  const ny = nyTime(now), p = prague(now);
+  if (p.min >= 23 * 60 || p.min < 7 * 60) return []; // quiet night; results from the evening come at 7:00
+  const session = ny.work && ny.min >= 420 && ny.min < 1200; // 7:00–20:00 New York
+  if (!session && now % 18e5 >= 12e4) return []; // outside of it look only every 30 min (results)
+  const r = await fetch("https://scanner.tradingview.com/global/scan", { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/json" }, body: JSON.stringify({ symbols: { tickers: watch.map(x => x[0]) }, columns: MCOLS }) });
+  const names = Object.fromEntries(watch), rows = (await r.json()).data.map(x => ({ sym: x.s, name: names[x.s], ...Object.fromEntries(MCOLS.map((c, i) => [c, x.d[i]])) }));
+  const saved = await getJ(env, "mkt", { mv: {}, fp: {}, open: "" }), before = JSON.stringify(saved), st = { mv: {}, fp: {}, open: saved.open }, out = [];
+  for (const w of watch) { if (saved.fp[w[0]]) st.fp[w[0]] = saved.fp[w[0]]; const m = saved.mv[w[0]]; if (m && m.d.startsWith(ny.day)) st.mv[w[0]] = m; }
+  const thr = Math.max(1, +set.thr || 5), moved = [];
+  for (const q of rows) {
+    const s = String(q.current_session || ""), pre = /^pre/.test(s), post = /^post/.test(s), mkt = s === "market";
+    const ext = post ? q.postmarket_change : pre ? q.premarket_change : null;
+    // A new quarter appeared in the data = results are out
+    const fp = q.fiscal_period_end_fq, old = saved.fp[q.sym];
+    if (fp && fp !== old) {
+      st.fp[q.sym] = fp;
+      if (set.results && old && fp > old && q.earnings_per_share_fq != null && now / 1000 - q.earnings_release_date < 4 * 86400) {
+        const e = q.earnings_per_share_fq, ef = q.earnings_per_share_forecast_fq, rv = q.revenue_fq, rf = q.revenue_forecast_fq, n2 = v => v.toFixed(2).replace(".", ",");
+        out.push({ title: `📊 ${q.name}: výsledky ${ef == null ? "jsou venku" : e >= ef ? "překonaly odhad" : "zaostaly za odhadem"}`, tag: "res" + q.sym, sym: q.sym,
+          body: `Zisk na akcii ${n2(e)}${versus(e, ef)}${ef != null && e !== ef ? n2(ef) : ""}` + (rv ? `\nTržby ${bil(rv)}${versus(rv, rf)}${rf ? bil(rf) : ""}` : "") + (ext ? `\nAkcie ${post ? "po zavření" : "před otevřením"} ${sgn(ext)}` : "") });
+      }
+    }
+    // Big move: once when it crosses the limit, again at each further multiple (5 %, 10 %, 15 %…). Prices are 15 min late,
+    // so the first 18 minutes of a session could still show yesterday's numbers.
+    if (!set.moves || !session) continue;
+    const v = pre && ny.min < 570 ? ext : mkt && ny.min >= 588 && ny.min < 975 ? q.change : post && ny.min >= 978 ? ext : null;
+    if (v == null || Math.abs(v) > 90) continue;
+    const lv = Math.floor(Math.abs(v) / thr), d = ny.day + (post ? "p" : ""), m = st.mv[q.sym];
+    if (lv < 1 || (m && m.d === d && lv <= m.lv && Math.sign(v) === m.s)) continue;
+    st.mv[q.sym] = { d, lv, s: Math.sign(v) }; moved.push({ ...q, v, when: pre ? " před otevřením" : post ? " po zavření" : "" });
+  }
+  moved.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
+  const why = await Promise.all(moved.slice(0, 4).map(q => whyMove(q.sym, q.description)));
+  if (moved.length > 3) out.push({ title: `⚡ ${moved.length} tvých akcií se výrazně hýbe`, body: moved.slice(0, 8).map((q, i) => `${q.name} ${sgn(q.v)}${why[i] && i < 2 ? " – " + why[i] : ""}`).join("\n"), tag: "moves" });
+  else moved.forEach((q, i) => out.push({ title: `${q.v > 0 ? "🚀" : "🔻"} ${q.name} ${sgn(q.v)}${q.when}`, body: why[i] || "Bez čerstvé zprávy o firmě, může jít o pohyb trhu nebo sektoru.", tag: "mv" + q.sym, sym: q.sym }));
+  // Summary half an hour before the open; on a holiday no stock is in the pre-market session
+  if (set.open && session && ny.min >= 540 && ny.min < 568 && st.open !== ny.day && rows.some(q => /^pre/.test(q.current_session || ""))) {
+    st.open = ny.day;
+    const mv = rows.filter(q => q.premarket_change != null && Math.abs(q.premarket_change) >= 1).sort((a, b) => Math.abs(b.premarket_change) - Math.abs(a.premarket_change)).slice(0, 5);
+    const er = rows.filter(q => q.earnings_release_next_date && nyTime(q.earnings_release_next_date * 1000).day === ny.day).map(q => q.name);
+    out.push({ title: "☀️ Půl hodiny do otevření trhu", tag: "open", go: "today", body: (mv.length ? mv.map(q => `${q.name} ${sgn(q.premarket_change)}`).join(" · ") : "Tvoje akcie jsou před otevřením v klidu.") + (er.length ? `\nDnes výsledky: ${er.join(", ")}` : "") });
+  }
+  if (JSON.stringify(st) !== before) await putJ(env, "mkt", st);
   return out;
 }
 

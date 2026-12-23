@@ -905,7 +905,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["noteTold","pushKey","pushOn","pushMacro","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["noteTold","pushKey","pushOn","pushMacro","pushMkt","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 // Every synced key has its own time of last real change (syncStamps). Sync = read the Gist, keep the newer version of
 // each key, write the result back – so opening the app on a phone can't overwrite newer lists from the computer.
@@ -1940,7 +1940,7 @@ async function yNews(sym){
 }
 // How much a story is about THIS company: name/ticker in the title counts most; roundups ("sector update",
 // "stocks rising", "midday movers", lists of many tickers) count against it.
-const GENERIC = /(sector update|stocks? (to watch|rise|fall|gain|drop|rally|slump|climb|move)|market (wrap|update|movers|close)|midday|pre-?market|after-?hours movers|top (stories|movers|gainers|losers)|movers|wall st|stock market today|futures|dow|s&p 500|nasdaq (rises|falls|gains)|biggest (gainers|losers)|stocks making|what to watch|morning brief|week ahead|\d+ stocks)/i;
+const GENERIC = /(sector update|stocks? (to watch|rise|fall|gain|drop|rally|slump|climb|move)|market (wrap|update|movers|close)|midday|pre-?market|after-?hours movers|top (stories|movers|gainers|losers)|movers|wall st|stock market today|futures|dow|s&p 500|nasdaq (rises|falls|gains)|biggest (gainers|losers)|stocks making|what to watch|morning brief|week ahead|\d+ stocks| vs\.? |better (stock|buy|investment)|which (stock|is the better)|(stock|shares) (is|to) (a )?buy)/i;
 function relTerms(sym){
   const t = symOf(sym)[1], name = cleanName((quotes[sym] || {}).description), first = name.split(" ")[0] || "";
   const terms = [t.length >= 2 ? new RegExp(`(^|[^A-Za-z])${t.replace(/[^A-Z0-9]/gi, "")}([^A-Za-z]|$)`) : null];
@@ -1952,6 +1952,7 @@ function relScore(sym, title, text, item){
   const T = relTerms(sym), inT = T.some(r => r.test(title || "")), inD = T.some(r => r.test((text || "").slice(0, 400)));
   let s = (inT ? 4 : 0) + (inD ? 2 : 0);
   if (GENERIC.test(title || "")) s -= 3;
+  if (/\bare two\b|two of the (largest|biggest|leading|most)|better (buy|stock)/i.test((text || "").slice(0, 500))) s -= 5; // "X or Y, which is better" articles explain nothing
   const n = item && item.relatedSymbols ? item.relatedSymbols.length : 0; if (n > 4) s -= 2; else if (n && n <= 2) s += 1;
   return s;
 }
@@ -2095,10 +2096,76 @@ topBtn("news", "Zprávy", "Zprávy z trhů – co hýbe tvými akciemi", openNew
 HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.news) + "<small>Zprávy</small>", false, () => { closeSheet(); openNews(); }));
 
 // =====================================================================
+// 26) TODAY – one screen for the morning: portfolio, movers with the reason, results, macro data, nearest alerts
+// =====================================================================
+SYMI.today = '<circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/>';
+css.textContent += `
+  .tdH { display:flex; justify-content:space-between; align-items:baseline; color:var(--muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; margin:18px 0 4px; }
+  .tdR { display:flex; gap:10px; align-items:center; padding:9px 4px; border-bottom:1px solid #ffffff12; cursor:pointer; border-radius:8px; }
+  .tdR:hover { background:#ffffff0a; } .tdR:last-child { border-bottom:0; }
+  .tdR .m { flex:1; min-width:0; line-height:1.35; } .tdR .m b { font-size:14px; } .tdR .m small { display:block; color:var(--muted); font-size:12px; }
+  .tdR .v { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap; line-height:1.3; } .tdR .v small { display:block; color:var(--muted); font-size:11.5px; }
+  .tdR .logo2 { width:28px; height:28px; }
+  .tdI { display:grid; grid-template-columns:repeat(auto-fit, minmax(88px, 1fr)); gap:8px; }
+  .tdI button { text-align:left; background:#ffffff0a; border:1px solid #ffffff1c; border-radius:11px; padding:8px 10px; color:var(--text); font:inherit; cursor:pointer; font-variant-numeric:tabular-nums; }
+  .tdI small { display:block; color:var(--muted); font-size:11px; } .tdI b { font-size:14px; } .tdI span { font-size:12px; display:block; }
+`;
+const TD_IDX = ["SP:SPX", "NASDAQ:QQQ", "TVC:VIX", "TVC:US10Y", "FX_IDC:USDCZK", "TVC:USOIL", "TVC:GOLD", "BINANCE:BTCUSDT.P", "BINANCE:ETHUSDT.P"];
+HOOKS.extraTickers.push(() => TD_IDX);
+const sessOf = q => { const s = String((q || {}).current_session || ""); return /^pre/.test(s) ? "pre" : /^post/.test(s) ? "post" : s === "market" ? "open" : "closed"; };
+// Which number matters now: before the open the pre-market move, after the close the after-hours one, otherwise the day
+const nowMove = q => { const s = sessOf(q); return s === "pre" ? q.premarket_change : s === "post" && q.postmarket_change != null ? q.postmarket_change : s === "pre" ? null : q.change; };
+async function macroLoad(){ if (Date.now() - macroC.at > 10 * 60e3){ const ev = (await pushApi("/macro")).events; macroC = { at: Date.now(), ev }; } return macroC.ev; }
+let tdMacro = null, tdAll = false;
+function openToday(){
+  modal("Dnes", (b, re) => {
+    const held = heldSyms(), us = held.concat(list).map(s => quotes[s]).find(q => q && US_EX.test(q.exchange || "") && q.current_session), ses = us ? sessOf(us) : "closed";
+    const sesTxt = { pre:"před otevřením · otevírá " + nyAt(570, 0), open:"trh je otevřený · zavírá " + nyAt(960, 0), post:"po zavření trhu", closed:"trh je zavřený" }[ses];
+    const day = new Date().toLocaleDateString("cs-CZ", { weekday:"long", day:"numeric", month:"long" });
+    // Portfolio: the day's change, or the pre-market effect in CZK
+    const ps = held.map(s => posOf(s)).filter(p => p && p.valueCZK), val = ps.reduce((a, p) => a + p.valueCZK, 0);
+    const eff = p => { if (ses === "pre") return p.q.premarket_change != null ? p.valueCZK * p.q.premarket_change / 100 : 0; if (ses === "post") return (p.dayCZK || 0) + (p.q.postmarket_change != null ? p.valueCZK * p.q.postmarket_change / 100 : 0); return p.dayCZK || 0; };
+    const d = ps.reduce((a, p) => a + eff(p), 0), base = ses === "pre" ? val : val - ps.reduce((a, p) => a + (p.dayCZK || 0), 0), perc = base ? d / base * 100 : 0;
+    // Movers
+    const pool = [...new Set([...held, ...(tdAll ? list : [])])].filter(s => quotes[s] && nowMove(quotes[s]) != null && !/^(TVC|FX|FX_IDC|ECONOMICS|SP|BINANCE|CRYPTO|CAPITALCOM)/.test(s));
+    const mv = pool.map(s => ({ s, q: quotes[s], v: nowMove(quotes[s]) })).filter(x => Math.abs(x.v) >= 1).sort((a, c) => Math.abs(c.v) - Math.abs(a.v)).slice(0, 6);
+    const why = s => { const n = symNews[s]; if (!newsReady()) return ""; if (!n || (n.busy && !n.sum)) return "Hledám důvod…"; const x = (n.sum || [])[0]; if (x) return x.text.length > 170 ? x.text.slice(0, 168).replace(/\s\S*$/, "") + "…" : x.text; return (n.titles || [])[0] || (n.artTitles || [])[0] || "Žádná čerstvá zpráva o firmě."; };
+    // Results and dividends in the next 3 days
+    const lim = Date.now() / 1000 + 3 * 86400, today0 = new Date().setHours(0, 0, 0, 0) / 1000, ev = collectEvents(false).filter(e => e.t >= today0 && e.t < lim && (e.held || e.kind === "earn")).slice(0, 8);
+    const when = t => { const n = Math.round((new Date(t * 1000).setHours(0, 0, 0, 0) / 1000 - today0) / 86400); return n <= 0 ? "dnes" : n === 1 ? "zítra" : new Date(t * 1000).toLocaleDateString("cs-CZ", { weekday:"long" }); };
+    // Alerts by distance from the current price
+    const al = alerts.filter(a => a.active && !a.fired && quotes[a.sym] && quotes[a.sym].close != null).map(a => { const px = quotes[a.sym].close, z = a.kind === "zone" ? zoneRange(a) : null, l = a.kind === "zone" ? (z && (inZone(z, px) ? (px - z[0] < z[1] - px ? z[0] : z[1]) : px > z[1] ? z[1] : z[0])) : lineLevel(a); return l ? { a, l, z, dist: (l / px - 1) * 100 } : null; }).filter(Boolean).sort((x, y) => Math.abs(x.dist) - Math.abs(y.dist)).slice(0, 5);
+    const flag = { US:"🇺🇸", EU:"🇪🇺", CZ:"🇨🇿" }, mu = (e, x) => x == null ? "–" : String(x).replace(".", ",") + e.unit, md = (tdMacro || []).filter(e => e.t / 1000 >= today0 && e.t / 1000 < today0 + 86400);
+    const H = (t, r = "") => `<div class="tdH"><span>${t}</span><span style="text-transform:none;letter-spacing:0;font-weight:400">${r}</span></div>`;
+    b.innerHTML = `<p class="xnote" style="margin:0 0 10px">${esc(day)} · ${sesTxt}</p>
+      ${ps.length ? `<div class="xsum" style="margin-bottom:10px"><div><small>${ses === "pre" ? "Portfolio před otevřením" : "Portfolio dnes"}</small><b class="${cls(d)}">${d >= 0 ? "+" : "−"}${czk(Math.abs(d))}</b><small>${sign(perc)} % · hodnota ${czk(val)}</small></div></div>` : ""}
+      <div class="tdI">${TD_IDX.filter(s => quotes[s] && quotes[s].close != null).map(s => { const q = quotes[s], v = sessOf(q) === "pre" && q.premarket_change != null ? q.premarket_change : q.change; return `<button data-go="${esc(s)}"><small>${esc({ "SP:SPX":"S&P 500", "NASDAQ:QQQ":"Nasdaq", "TVC:US10Y":"USA 10 let", "TVC:USOIL":"Ropa WTI", "TVC:GOLD":"Zlato", "BINANCE:ETHUSDT.P":"Ethereum", "BINANCE:BTCUSDT.P":"Bitcoin", "FX_IDC:USDCZK":"USD/CZK" }[s] || symOf(s)[1])}</small><b>${fmtP(q, q.close)}</b><span class="${cls(v)}">${v != null ? sign(v) + " %" : ""}</span></button>`; }).join("")}</div>
+      ${H(ses === "pre" ? "Co se hýbe před otevřením" : ses === "post" ? "Co se hýbe po zavření" : "Co se dnes hýbe", `<label><input type="checkbox" id="tdAll" ${tdAll ? "checked" : ""}> i sledované</label>`)}
+      ${mv.length ? mv.map(x => { const p = posOf(x.s), e = p ? eff(p) : null; return `<div class="tdR" data-go="${esc(x.s)}">${logoHtml(x.s)}<div class="m"><b>${esc(symOf(x.s)[1])}</b><small>${esc(why(x.s))}</small></div><div class="v"><b class="${cls(x.v)}">${sign(x.v)} %</b>${e != null ? `<small>${e >= 0 ? "+" : "−"}${czk(Math.abs(e))}</small>` : ""}</div></div>`; }).join("") : `<p class="xnote">Žádná ${tdAll ? "" : "z tvých "}akci${tdAll ? "e" : "í"} se nehýbe o 1 % a víc.</p>`}
+      ${H("Makrodata dnes")}
+      ${tdMacro === null ? '<p class="xnote">Načítám…</p>' : tdMacro === false ? '<p class="xnote">Makrodata se nepodařilo načíst.</p>' : md.length ? md.map(e => `<div class="tdR" style="cursor:default"><div class="m"><b>${flag[e.cc] || ""} ${esc(e.name)}</b><small>${new Date(e.t).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })} · čeká se ${mu(e, e.fc)} · minule ${mu(e, e.prev)}</small></div><div class="v"><b>${e.act != null ? mu(e, e.act) : ""}</b></div></div>`).join("") : '<p class="xnote">Dnes nevychází nic důležitého.</p>'}
+      ${H("Výsledky a dividendy, 3 dny")}
+      ${ev.length ? ev.map(e => `<div class="tdR" data-go="${esc(e.s)}">${logoHtml(e.s)}<div class="m"><b>${esc(symOf(e.s)[1])}</b>${e.held ? " 💼" : ""}<small>${EV_TXT[e.kind].split(" (")[0]}</small></div><div class="v">${when(e.t)}</div></div>`).join("") : `<p class="xnote">${Object.keys(fund).length ? "V příštích 3 dnech nic." : "Načítám…"}</p>`}
+      ${H("Nejbližší alerty")}
+      ${al.length ? al.map(x => `<div class="tdR" data-go="${esc(x.a.sym)}">${logoHtml(x.a.sym)}<div class="m"><b>${esc(symOf(x.a.sym)[1])}</b><small>${x.z ? "box " + fmt(x.z[0]) + " – " + fmt(x.z[1]) : (x.a.dir === "above" ? "nad " : "pod ") + fmt(x.l)}${x.a.note ? " · " + esc(x.a.note) : ""}</small></div><div class="v"><b>${fmt(Math.abs(x.dist), 1)} %</b><small>${x.dist >= 0 ? "nad cenou" : "pod cenou"}</small></div></div>`).join("") : '<p class="xnote">Nemáš žádné čekající alerty.</p>'}
+      <p class="xnote" style="margin-top:14px">Ceny amerických akcií jsou zpožděné asi o 15 minut.</p>`;
+    b.querySelectorAll("[data-go]").forEach(x => x.onclick = () => { const dl = b.closest("dialog"); if (dl) dl.close(); select(x.dataset.go); });
+    b.querySelector("#tdAll").onchange = e => { tdAll = e.target.checked; re(); };
+    const again = () => { if (b.isConnected){ const y = b.scrollTop; re(); b.scrollTop = y; } };
+    if (tdMacro === null || Date.now() - macroC.at > 10 * 60e3){ if (!openToday.mb){ openToday.mb = true; macroLoad().then(x => tdMacro = x, () => tdMacro = false).finally(() => { openToday.mb = false; if (tdMacro) again(); else if (!openToday.failed){ openToday.failed = true; again(); } }); } }
+    if (newsReady() && !openToday.nb){ // reasons one after another, so the news servers are not flooded
+      const need = mv.map(x => x.s).filter(s => !symNews[s]); if (need.length){ openToday.nb = true; (async () => { for (const s of need) await loadSymNews(s); })().catch(() => {}).finally(() => { openToday.nb = false; again(); }); }
+    }
+    if (!Object.keys(fund).length && !openToday.fb){ openToday.fb = true; Promise.resolve(loadFund()).finally(again); }
+  }, true);
+}
+topBtn("today", "Dnes", "Dnes – přehled na jedné obrazovce", openToday);
+
+// =====================================================================
 // 23) PHONE – bottom tabs (Seznamy / Zprávy / Portfolio / Alerty / Více), stock info page, screen fit
 // =====================================================================
 const mTabs = el("div", { id:"mTabs" });
-const TABS = [["list", "Seznamy", '<path d="M7 5h10M7 10h10M7 15h10M3 5h.5M3 10h.5M3 15h.5"/>', null], ["news", "Zprávy", SYMI.news, openNews], ["pf", "Portfolio", SYMI.portfolio, openPortfolio],
+const TABS = [["list", "Seznamy", '<path d="M7 5h10M7 10h10M7 15h10M3 5h.5M3 10h.5M3 15h.5"/>', null], ["today", "Dnes", SYMI.today, openToday], ["news", "Zprávy", SYMI.news, openNews], ["pf", "Portfolio", SYMI.portfolio, openPortfolio],
   ["alerts", "Alerty", SYMI.alert, openAlerts], ["more", "Více", '<rect x="3.5" y="3.5" width="5" height="5" rx="1"/><rect x="11.5" y="3.5" width="5" height="5" rx="1"/><rect x="3.5" y="11.5" width="5" height="5" rx="1"/><rect x="11.5" y="11.5" width="5" height="5" rx="1"/>', null]];
 let curPage = null;
 const markTab = k => mTabs.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === k));
@@ -2182,10 +2249,12 @@ function pushPayload(){
     } else o.lvl = a.price;
     out.push(o);
   }
-  return { alerts: out, macro: store.get("pushMacro", { morning:true, result:true }) };
+  const mk = mktSet(), syms = [...new Set(mk.scope === "all" ? [...heldSyms(), ...allItems()] : heldSyms())].filter(s => US_EX.test(symOf(s)[0])).sort();
+  return { alerts: out, macro: store.get("pushMacro", { morning:true, result:true }), mkt: { ...mk, watch: syms.map(s => [s, symOf(s)[1]]) } };
 }
+const mktSet = () => ({ moves:true, results:true, open:true, thr:5, scope:"held", ...store.get("pushMkt", {}) }); // big moves, results, pre-open summary
 // Compare without the state (dir/fired/hit) – that belongs to the server
-const pushSig = p => JSON.stringify([p.alerts.map(({ dir, fired, hit, ...x }) => x), p.macro]);
+const pushSig = p => JSON.stringify([p.alerts.map(({ dir, fired, hit, ...x }) => x), p.macro, p.mkt]);
 async function pushSend(force){
   if (!pushOn() || !syncReady) return;
   const p = pushPayload(), sig = pushSig(p); if (!force && pushSent && pushSent.sig === sig) return;
@@ -2199,6 +2268,7 @@ async function pushPull(){
   srv.tried = Date.now();
   try {
     const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, alerts: s.alerts }; pushErr = ""; if (s.devices) keyWorks();
+    if (s.mkt === false && Date.now() - (pushPull.mk || 0) > 5 * 60e3){ pushPull.mk = Date.now(); pushSend(true); } // the Worker was just updated: give it the settings the old code did not keep
     let ch = false;
     for (const a of alerts){
       const x = s.a[a.id]; if (!a.active || !x || x.at !== (a.at || a.id)) continue;
@@ -2266,15 +2336,17 @@ async function pushBox(box, relist){
   const again = () => pushBox(box, relist);
   if (!proxyOf()) return draw("Nejdřív je potřeba Cloudflare Worker – nastavíš ho v okně Zprávy.");
   draw("Zjišťuji stav…");
-  const info = () => pushApi("/push/info");
+  const copyBtn = () => { const c = box.querySelector("#pxCopy"); if (c) c.onclick = async () => { try { await navigator.clipboard.writeText(await (await fetch("cloudflare-news-proxy.js", { cache:"no-cache" })).text()); c.textContent = "✓ Zkopírováno"; } catch { window.open("cloudflare-news-proxy.js"); } }; };
+  let ver = 0; const info = () => pushApi("/push/info").then(x => ver = x.v || 0);
   try { await info().catch(e => { if (!(e instanceof TypeError)) throw e; return new Promise(r => setTimeout(r, 1200)).then(info); }); } catch (e) { // one retry when the connection drops
     draw(`${esc(pushErrTxt(e))} ${/old|no-kv/.test(e.message) ? `Jednorázové nastavení (asi 5 minut):${PUSH_STEPS}` : ""}<button class="xbtn" id="pxAgain">Zkusit znovu</button> <span id="pxMsg"></span>`);
     box.querySelector("#pxAgain").onclick = again;
-    const c = box.querySelector("#pxCopy"); if (c) c.onclick = async () => { try { await navigator.clipboard.writeText(await (await fetch("cloudflare-news-proxy.js", { cache:"no-cache" })).text()); c.textContent = "✓ Zkopírováno"; } catch { window.open("cloudflare-news-proxy.js"); } };
+    copyBtn();
     return;
   }
   if (!pushCan()) return draw("Tady oznámení nejdou zapnout. Na iPhonu fungují jen v aplikaci přidané na plochu (iOS 16.4 a novější).");
   const sub = pushOn() && await mySub(); pushUp = !!sub; srv.tried = 0; if (await pushPull() && relist && box.isConnected) return relist(); // the list above shows the state too
+  const k = mktSet();
   const m = store.get("pushMacro", { morning:true, result:true }), waiting = pushOn() && srv.alerts > 0 && pushSent && Date.now() - pushSent.t > 6 * 60e3 && Date.now() - srv.run > 45 * 60e3;
   draw(`${sub ? `✅ Na tomto zařízení zapnuto${srv.devices > 1 ? ` (celkem zařízení: ${srv.devices})` : ""}.` : "Server hlídá ceny každé 2 minuty a pošle oznámení, i když je aplikace zavřená. Zapni zvlášť na mobilu i na počítači."}
     ${srv.run && pushOn() ? `<br><small style="color:var(--muted)">Server hlídá ${srv.alerts} alertů, poslední záznam ${new Date(srv.run).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })}</small>` : ""}
@@ -2284,7 +2356,14 @@ async function pushBox(box, relist){
     <div class="xrow" style="margin:8px 0 4px">${sub ? '<button class="xbtn" id="pxTest">Poslat zkušební</button><button class="xbtn" id="pxOff">Vypnout tady</button>' : '<button class="primary" id="pxOn">Zapnout na tomto zařízení</button>'}</div>
     ${pushOn() ? `<label style="display:block;margin-top:6px"><input type="checkbox" id="pxM" ${m.morning ? "checked" : ""}> Ráno přehled, jaká makrodata dnes vyjdou</label>
     <label style="display:block;margin-top:4px"><input type="checkbox" id="pxR" ${m.result ? "checked" : ""}> Výsledek hned po zveřejnění (inflace, sazby, zaměstnanost…)</label>` : ""}
+    ${pushOn() ? (ver >= 3 ? `<div class="heatH">Moje akcie (americké)</div>
+    <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="moves" ${k.moves ? "checked" : ""}> Velký pohyb o <select data-mk="thr" style="padding:2px 4px;font-size:13px">${[3, 5, 7, 10].map(n => `<option ${n === +k.thr ? "selected" : ""}>${n}</option>`).join("")}</select> % a víc, i s důvodem</label>
+    <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="results" ${k.results ? "checked" : ""}> Výsledky firem hned po zveřejnění</label>
+    <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="open" ${k.open ? "checked" : ""}> Souhrn půl hodiny před otevřením trhu</label>
+    <label style="display:block;margin-top:4px">Hlídat <select data-mk="scope" style="padding:2px 4px;font-size:13px"><option value="held" ${k.scope === "held" ? "selected" : ""}>jen akcie v portfoliu</option><option value="all" ${k.scope === "all" ? "selected" : ""}>portfolio i všechny seznamy</option></select></label>`
+    : `<div style="margin-top:10px">🆕 <b>Velké pohyby a výsledky firem</b> začnou chodit, až do Workeru vložíš nový kód: Cloudflare → charts-news → <b>Edit code</b>, smaž starý, vlož nový, <b>Deploy</b>. <button class="xbtn" id="pxCopy">Kopírovat nový kód</button></div>`) : ""}
     <span id="pxMsg"></span>`);
+  copyBtn();
   const msg = t => { const s = box.querySelector("#pxMsg"); if (s) s.innerHTML = "<br>" + esc(t); };
   const help = e => { // a refused key: either the sync does not work here, or the server remembers an old key
     if (e.message !== "key") return;
@@ -2298,6 +2377,7 @@ async function pushBox(box, relist){
   on("#pxOff", async () => { await pushDisable(); await again(); });
   on("#pxTest", async () => { const r = await pushApi("/push/test", {}), bad = r.res.filter(x => x.status >= 300); msg(bad.length ? "Nedoručeno: " + bad.map(x => `${x.name} (${x.status})`).join(", ") : "Odesláno, za chvíli přijde oznámení."); box.querySelector("#pxTest").disabled = false; });
   const sv = () => { store.set("pushMacro", { morning: box.querySelector("#pxM").checked, result: box.querySelector("#pxR").checked }); pushSoon(); };
+  box.querySelectorAll("[data-mk]").forEach(x => x.onchange = () => { store.set("pushMkt", { ...mktSet(), [x.dataset.mk]: x.type === "checkbox" ? x.checked : x.dataset.mk === "thr" ? +x.value : x.value }); pushSoon(); });
   ["#pxM", "#pxR"].forEach(i => { const x = box.querySelector(i); if (x) x.onchange = sv; });
 }
 // The push also shows inside an open app; a tap on it opens that chart
@@ -2305,9 +2385,11 @@ if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("mess
   const d = e.data || {};
   if (d.push){ toast(`<b>${esc(d.push.title)}</b><br>${esc(d.push.body).replace(/\n/g, "<br>")}`, 20000); beep(); srv.tried = 0; pushPull(); }
   if (d.go && d.go.includes(":")) select(d.go);
+  if (d.go === "today") openToday();
 });
 {
   const go = new URLSearchParams(location.search).get("sym");
+  if (go === "today"){ history.replaceState(null, "", location.pathname); setTimeout(openToday, 0); }
   if (go && /^[A-Z0-9_]+:[A-Z0-9._!-]+$/i.test(go)){ history.replaceState(null, "", location.pathname); setTimeout(() => select(go), 0); }
 }
 mySub().then(async s => { pushUp = !!s && pushOn(); if (pushUp) try { if (syncing) await syncing; await pushApi("/push/sub", { sub: s.toJSON(), name: devName() }); keyWorks(); } catch (e) { if (e.message === "key") keyBack(); } }); // the address can change over time
@@ -2318,7 +2400,7 @@ async function macroBox(box){
   if (!proxyOf()) return;
   const flag = { US:"🇺🇸", EU:"🇪🇺", CZ:"🇨🇿" }, v = (e, x) => x == null ? "–" : String(x).replace(".", ",") + e.unit;
   try {
-    if (Date.now() - macroC.at > 10 * 60e3) macroC = { at: Date.now(), ev: (await pushApi("/macro")).events };
+    await macroLoad();
     const day = t => new Date(t).toLocaleDateString("cs-CZ", { weekday:"short", day:"numeric", month:"numeric" }), today = day(Date.now());
     const ev = macroC.ev, first = ev.filter(e => e.t > Date.now() - 864e5 && e.t < Date.now() + 7 * 864e5);
     const row = e => `<tr${e.t < Date.now() ? ' style="opacity:.75"' : ""}><td>${day(e.t) === today ? "<b>dnes</b>" : day(e.t)} ${new Date(e.t).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })}</td><td>${flag[e.cc] || ""} ${esc(e.name)}</td><td><b>${v(e, e.act)}</b></td><td>${v(e, e.fc)}</td><td>${v(e, e.prev)}</td></tr>`;

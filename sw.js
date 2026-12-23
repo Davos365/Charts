@@ -1,6 +1,6 @@
 // Keeps the app shell (page, icons) available so it opens like an installed app.
 // Chart data always comes live from the network.
-const CACHE = "charts-v63";
+const CACHE = "charts-v64";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-180.png", "icons/favicon-16.png", "icons/favicon-32.png", "icons/favicon-48.png", "extras.js"];
 
 self.addEventListener("install", e => {
@@ -31,16 +31,16 @@ self.addEventListener("fetch", e => {
 self.addEventListener("push", e => {
   let m; try { m = e.data.json(); } catch { m = { title: "Charts", body: e.data ? e.data.text() : "" }; }
   e.waitUntil((async () => {
-    await self.registration.showNotification(m.title, { body: m.body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: m.tag, renotify: !!m.tag, data: { sym: m.sym || "" } });
+    await self.registration.showNotification(m.title, { body: m.body, icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: m.tag, renotify: !!m.tag, data: { sym: m.sym || "", go: m.go || "" } });
     (await self.clients.matchAll({ type: "window" })).filter(c => c.visibilityState === "visible").forEach(c => c.postMessage({ push: m }));
   })());
 });
 self.addEventListener("notificationclick", e => {
   e.notification.close();
-  const sym = (e.notification.data || {}).sym;
+  const { sym, go } = e.notification.data || {};
   e.waitUntil((async () => {
     const c = (await self.clients.matchAll({ type: "window" }))[0];
-    if (c) { await c.focus(); if (sym) c.postMessage({ go: sym }); }
-    else await self.clients.openWindow("./" + (sym ? "?sym=" + encodeURIComponent(sym) : ""));
+    if (c) { await c.focus(); if (sym || go) c.postMessage({ go: sym || go }); }
+    else await self.clients.openWindow("./" + (sym || go ? "?sym=" + encodeURIComponent(sym || go) : ""));
   })());
 });
