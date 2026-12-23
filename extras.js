@@ -2124,6 +2124,7 @@ function openMore(){
     chip(g, "⚙<small>Nastavení</small>", false, () => { closeSheet(); openSettings(); });
     const s = window.syncInfo(), bad = /^(Chyba|nenastaveno)/.test(s);
     const p = el("p", { className:"xnote" }, `Synchronizace s počítačem: <b style="color:${bad ? DN : UP}">${esc(s)}</b>`); p.onclick = () => { closeSheet(); openSync(); }; b.appendChild(p);
+    if (document.documentElement.classList.contains("gap")) b.appendChild(el("p", { className:"xnote", style:"opacity:.6" }, `Displej ${screen.height} · stránka ${innerHeight} · dokument ${document.documentElement.offsetHeight}`));
   });
 }
 // The card with price, news and fundamentals (right panel on the computer) as a page on the phone
@@ -2139,8 +2140,10 @@ function fitScreen(){
   const top = parseFloat(getComputedStyle(probe).paddingTop) || 0, full = innerHeight > innerWidth ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
   const miss = full - innerHeight, on = !!navigator.standalone && top > 0 && miss > 20 && miss <= top + 12; // more than that = keyboard
   if (miss > top + 12 && navigator.standalone) return;
-  document.documentElement.classList.toggle("gap", on); document.documentElement.style.setProperty("--gap", (on ? miss : 0) + "px");
+  document.documentElement.classList.toggle("gap", on); document.documentElement.style.setProperty("--full", full + "px");
 }
+// The page is then a bit taller than what iOS thinks is visible – never let it scroll away
+addEventListener("scroll", () => { if (document.documentElement.classList.contains("gap") && scrollY) scrollTo(0, 0); });
 fitScreen(); addEventListener("resize", fitScreen); addEventListener("orientationchange", () => setTimeout(fitScreen, 300));
 css.textContent += `
   @media (max-width:760px){
