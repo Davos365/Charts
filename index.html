@@ -284,13 +284,10 @@
     #mMini .go { color:var(--muted); font-size:22px; }
   }
   /* Phone: real safe areas. --st = top inset + room for the blur iOS puts under the status bar; html.gap = iOS reports the
-     page shorter than the screen, so the strip below is only coloured like the tab bar */
+     page shorter than the screen (see --gap below) */
   :root { --st:calc(env(safe-area-inset-top) + min(16px, env(safe-area-inset-top))); --sb:env(safe-area-inset-bottom); --tabs:calc(52px + max(4px, var(--sb) - 10px)); }
-  html.gap { --sb:0px; }
   #mTabs { display:none; }
   @media (max-width: 760px) {
-    html.gap:has(body.m-list) { background:var(--panel); }
-    html.gap:has(body.sheet) { background:var(--panel); }
     input, select, textarea { font-size:16px !important; } /* smaller text makes iOS zoom the page on focus */
     aside { padding-top:var(--st); }
     aside h2 { font-size:24px; font-weight:700; padding:8px 14px 8px; }
@@ -322,6 +319,40 @@
     #mInfoDlg #info { display:block !important; height:auto !important; max-height:none !important; border:0; padding:0; overflow:visible; }
     #mInfoDlg .body { font-size:14px; }
   }
+  /* Phone look: glass bars floating over the content. --gap = how much shorter iOS reports the page than the screen is
+     (set in extras.js); everything that touches the bottom edge is stretched by it, so nothing stays empty below. */
+  :root { --gap:0px; --low:calc(max(10px, var(--sb) - 13px) - var(--gap)); --barH:60px; --tabs:calc(var(--barH) + max(10px, var(--sb) - 13px)); 
+    --glass:linear-gradient(180deg, #3a45642e, #10141f52), #141926a1; --glassLine:#ffffff24; --neon:linear-gradient(120deg, #35d6ff, #3d7bfd 50%, #9c6bff); }
+  @media (max-width: 760px) {
+    html.gap { height:calc(100% + var(--gap)); }
+    html.gap body, .app, aside { bottom:calc(-1 * var(--gap)); height:auto; }
+    html, body { background:#080a10; } .app { background:var(--bg); }
+    aside, dialog[open] { background:radial-gradient(120% 46% at 0% 0%, #1b3a7a4d, transparent 70%), radial-gradient(90% 40% at 100% 4%, #5b2ea63b, transparent 70%), #080a10; }
+    #mTabs, #mMini, .pill { background:var(--glass); border:1px solid var(--glassLine); -webkit-backdrop-filter:blur(16px) saturate(190%); backdrop-filter:blur(16px) saturate(190%); box-shadow:0 10px 30px #0009, inset 0 1px 0 #ffffff2e, inset 0 -1px 0 #ffffff0d; }
+    /* Tab bar */
+    body.m-list #mTabs { left:16px; right:16px; bottom:var(--low); height:var(--barH); padding:0 5px; border:1px solid var(--glassLine); border-radius:999px; align-items:center; background:var(--glass); }
+    #mTabs button { height:50px; border-radius:999px; color:#aab1c3; font-size:10.5px; gap:2px; transition:color .2s, background .2s; }
+    #mTabs button span { font-weight:500; }
+    #mTabs button.on { color:#fff; background:linear-gradient(180deg, #ffffff24, #ffffff0f); box-shadow:inset 0 1px 0 #ffffff33, 0 0 18px #3d7bfd59; }
+    #mTabs button.on svg { color:#5cc8ff; filter:drop-shadow(0 0 6px #3d9bfd); }
+    #mTabs button:active { transform:scale(.95); }
+    #mMini { left:16px; right:16px; bottom:calc(var(--low) + var(--barH) + 8px); }
+    #list { padding-bottom:calc(var(--tabs) + 84px); }
+    #list li.row { border-bottom-color:#ffffff12; }
+    aside h2 { letter-spacing:-.01em; }
+    /* Chart page */
+    #mBar { bottom:calc(-1 * var(--gap)); padding-bottom:max(10px, calc(var(--sb) - 13px)); background:none; }
+    #chartWrap { margin-bottom:calc(64px + max(10px, calc(var(--sb) - 13px))); }
+    #mHead { background:linear-gradient(180deg, #131c35, #0f1117); }
+    /* Sheets and pages */
+    #sheet { bottom:calc(-1 * var(--gap)); background:radial-gradient(100% 60% at 0% 0%, #1b3a7a40, transparent 70%), #10141e; border-top:1px solid var(--glassLine); }
+    dialog[open], dialog.page[open] { bottom:calc(-1 * var(--gap)); height:auto; }
+    dialog header { background:none; border-bottom-color:#ffffff14; }
+    dialog.page .body { padding-bottom:calc(var(--tabs) + 20px); }
+    .xsum > div, .why, dialog .xbtn { background-color:#ffffff0a; border-color:#ffffff1c; }
+    dialog .primary, .add .primary { background:var(--neon); border:0; }
+  }
+  @media (max-width: 760px) and (prefers-reduced-transparency: reduce) { #mTabs, body.m-list #mTabs, #mMini, .pill { background:#1b2130; } }
 </style>
 </head>
 <body>

@@ -2137,7 +2137,9 @@ $("mAdd").onclick = () => { if (document.body.classList.toggle("m-add")) $("addI
 const probe = el("div"); probe.style.cssText = "position:fixed;visibility:hidden;pointer-events:none;padding-top:env(safe-area-inset-top)"; document.body.appendChild(probe);
 function fitScreen(){
   const top = parseFloat(getComputedStyle(probe).paddingTop) || 0, full = innerHeight > innerWidth ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
-  document.documentElement.classList.toggle("gap", !!navigator.standalone && top > 0 && full - innerHeight > 20);
+  const miss = full - innerHeight, on = !!navigator.standalone && top > 0 && miss > 20 && miss <= top + 12; // more than that = keyboard
+  if (miss > top + 12 && navigator.standalone) return;
+  document.documentElement.classList.toggle("gap", on); document.documentElement.style.setProperty("--gap", (on ? miss : 0) + "px");
 }
 fitScreen(); addEventListener("resize", fitScreen); addEventListener("orientationchange", () => setTimeout(fitScreen, 300));
 css.textContent += `
