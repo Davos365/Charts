@@ -1217,7 +1217,7 @@ svgEl.addEventListener("dblclick", e => { const id = e.target.dataset && e.targe
   const aside = document.querySelector("aside");
   drag($("infoDrag"), e => { const bottom = $("info").getBoundingClientRect().bottom, max = aside.getBoundingClientRect().height - 170;
     curH = Math.round(Math.max(50, Math.min(max, bottom - e.clientY - 3))); root.style.setProperty("--infoH", curH + "px"); }, () => store.set("infoH", curH));
-  drag($("asideDrag"), e => { curW = Math.round(Math.max(250, Math.min(innerWidth * 0.55, innerWidth - e.clientX))); root.style.setProperty("--asideW", curW + "px"); }, () => store.set("asideW", curW));
+  drag($("asideDrag"), e => { curW = Math.round(Math.max(250, Math.min(innerWidth * 0.55, innerWidth - 8 - e.clientX))); root.style.setProperty("--asideW", curW + "px"); }, () => store.set("asideW", curW));
   $("infoDrag").ondblclick = () => { curH = 230; root.style.setProperty("--infoH", "230px"); store.set("infoH", 230); };
   $("asideDrag").ondblclick = () => { curW = 340; root.style.setProperty("--asideW", "340px"); store.set("asideW", 340); };
 })();
