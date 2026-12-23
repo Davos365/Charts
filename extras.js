@@ -2096,7 +2096,7 @@ topBtn("news", "Zprávy", "Zprávy z trhů – co hýbe tvými akciemi", openNew
 HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.news) + "<small>Zprávy</small>", false, () => { closeSheet(); openNews(); }));
 
 // =====================================================================
-// 26) TODAY – one screen for the morning: portfolio, movers with the reason, results, macro data, nearest alerts
+// 26) TODAY – one screen for the morning: movers with the reason, results, macro data, nearest alerts
 // =====================================================================
 SYMI.today = '<circle cx="10" cy="10" r="3.4"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4"/>';
 css.textContent += `
@@ -2122,10 +2122,6 @@ function openToday(){
     const held = heldSyms(), us = held.concat(list).map(s => quotes[s]).find(q => q && US_EX.test(q.exchange || "") && q.current_session), ses = us ? sessOf(us) : "closed";
     const sesTxt = { pre:"před otevřením · otevírá " + nyAt(570, 0), open:"trh je otevřený · zavírá " + nyAt(960, 0), post:"po zavření trhu", closed:"trh je zavřený" }[ses];
     const day = new Date().toLocaleDateString("cs-CZ", { weekday:"long", day:"numeric", month:"long" });
-    // Portfolio: the day's change, or the pre-market effect in CZK
-    const ps = held.map(s => posOf(s)).filter(p => p && p.valueCZK), val = ps.reduce((a, p) => a + p.valueCZK, 0);
-    const eff = p => { if (ses === "pre") return p.q.premarket_change != null ? p.valueCZK * p.q.premarket_change / 100 : 0; if (ses === "post") return (p.dayCZK || 0) + (p.q.postmarket_change != null ? p.valueCZK * p.q.postmarket_change / 100 : 0); return p.dayCZK || 0; };
-    const d = ps.reduce((a, p) => a + eff(p), 0), base = ses === "pre" ? val : val - ps.reduce((a, p) => a + (p.dayCZK || 0), 0), perc = base ? d / base * 100 : 0;
     // Movers
     const pool = [...new Set([...held, ...(tdAll ? list : [])])].filter(s => quotes[s] && nowMove(quotes[s]) != null && !/^(TVC|FX|FX_IDC|ECONOMICS|SP|BINANCE|CRYPTO|CAPITALCOM)/.test(s));
     const mv = pool.map(s => ({ s, q: quotes[s], v: nowMove(quotes[s]) })).filter(x => Math.abs(x.v) >= 1).sort((a, c) => Math.abs(c.v) - Math.abs(a.v)).slice(0, 6);
@@ -2138,10 +2134,9 @@ function openToday(){
     const flag = { US:"🇺🇸", EU:"🇪🇺", CZ:"🇨🇿" }, mu = (e, x) => x == null ? "–" : String(x).replace(".", ",") + e.unit, md = (tdMacro || []).filter(e => e.t / 1000 >= today0 && e.t / 1000 < today0 + 86400);
     const H = (t, r = "") => `<div class="tdH"><span>${t}</span><span style="text-transform:none;letter-spacing:0;font-weight:400">${r}</span></div>`;
     b.innerHTML = `<p class="xnote" style="margin:0 0 10px">${esc(day)} · ${sesTxt}</p>
-      ${ps.length ? `<div class="xsum" style="margin-bottom:10px"><div><small>${ses === "pre" ? "Portfolio před otevřením" : "Portfolio dnes"}</small><b class="${cls(d)}">${d >= 0 ? "+" : "−"}${czk(Math.abs(d))}</b><small>${sign(perc)} % · hodnota ${czk(val)}</small></div></div>` : ""}
       <div class="tdI">${TD_IDX.filter(s => quotes[s] && quotes[s].close != null).map(s => { const q = quotes[s], v = sessOf(q) === "pre" && q.premarket_change != null ? q.premarket_change : q.change; return `<button data-go="${esc(s)}"><small>${esc({ "SP:SPX":"S&P 500", "NASDAQ:QQQ":"Nasdaq", "TVC:US10Y":"USA 10 let", "TVC:USOIL":"Ropa WTI", "TVC:GOLD":"Zlato", "BINANCE:ETHUSDT.P":"Ethereum", "BINANCE:BTCUSDT.P":"Bitcoin", "FX_IDC:USDCZK":"USD/CZK" }[s] || symOf(s)[1])}</small><b>${fmtP(q, q.close)}</b><span class="${cls(v)}">${v != null ? sign(v) + " %" : ""}</span></button>`; }).join("")}</div>
       ${H(ses === "pre" ? "Co se hýbe před otevřením" : ses === "post" ? "Co se hýbe po zavření" : "Co se dnes hýbe", `<label><input type="checkbox" id="tdAll" ${tdAll ? "checked" : ""}> i sledované</label>`)}
-      ${mv.length ? mv.map(x => { const p = posOf(x.s), e = p ? eff(p) : null; return `<div class="tdR" data-go="${esc(x.s)}">${logoHtml(x.s)}<div class="m"><b>${esc(symOf(x.s)[1])}</b><small>${esc(why(x.s))}</small></div><div class="v"><b class="${cls(x.v)}">${sign(x.v)} %</b>${e != null ? `<small>${e >= 0 ? "+" : "−"}${czk(Math.abs(e))}</small>` : ""}</div></div>`; }).join("") : `<p class="xnote">Žádná ${tdAll ? "" : "z tvých "}akci${tdAll ? "e" : "í"} se nehýbe o 1 % a víc.</p>`}
+      ${mv.length ? mv.map(x => `<div class="tdR" data-go="${esc(x.s)}">${logoHtml(x.s)}<div class="m"><b>${esc(symOf(x.s)[1])}</b><small>${esc(why(x.s))}</small></div><div class="v"><b class="${cls(x.v)}">${sign(x.v)} %</b></div></div>`).join("") : `<p class="xnote">Žádná ${tdAll ? "" : "z tvých "}akci${tdAll ? "e" : "í"} se nehýbe o 1 % a víc.</p>`}
       ${H("Makrodata dnes")}
       ${tdMacro === null ? '<p class="xnote">Načítám…</p>' : tdMacro === false ? '<p class="xnote">Makrodata se nepodařilo načíst.</p>' : md.length ? md.map(e => `<div class="tdR" style="cursor:default"><div class="m"><b>${flag[e.cc] || ""} ${esc(e.name)}</b><small>${new Date(e.t).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })} · čeká se ${mu(e, e.fc)} · minule ${mu(e, e.prev)}</small></div><div class="v"><b>${e.act != null ? mu(e, e.act) : ""}</b></div></div>`).join("") : '<p class="xnote">Dnes nevychází nic důležitého.</p>'}
       ${H("Výsledky a dividendy, 3 dny")}
