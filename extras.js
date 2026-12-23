@@ -954,6 +954,14 @@ function joinOld(k, win, lose){
   }
   return win;
 }
+// Lists changed on both devices since the last sync: keep every addition and every removal from both sides
+function mergeLists(base, win, lose){
+  if (![base, win, lose].every(Array.isArray)) return win;
+  const items = l => new Set(l.flatMap(s => s.items)), b = items(base), l = items(lose), out = JSON.parse(JSON.stringify(win)), have = items(out);
+  out.forEach(s => s.items = s.items.filter(x => !b.has(x) || l.has(x)));
+  lose.forEach(s => { const add = s.items.filter(x => !b.has(x) && !have.has(x)), t = out.find(x => x.id === s.id); if (t) t.items.push(...add); else if (add.length || !base.some(x => x.id === s.id)) out.push({ ...s, items: add }); });
+  return out.filter(s => s.items.length || !base.some(x => x.id === s.id) || lose.some(x => x.id === s.id));
+}
 async function doSync(apply){
   if (!gistId){ gistId = await findGist(); if (gistId) origSet("gistid", gistId); }
   if (!gistId){
@@ -963,23 +971,29 @@ async function doSync(apply){
   const r = await gh("/gists/" + gistId, { cache:"no-store" }); if (!r.ok) throw new Error(r.status);
   const f = (await r.json()).files["muj-graf.json"];
   const remote = f ? JSON.parse(f.truncated ? await (await fetch(f.raw_url)).text() : f.content) : { data:{}, stamps:{} };
-  const rs = remote.stamps, legacy = !rs || legacyLocal, J = JSON.stringify, data = {}, st = {}, toLocal = {}; let needPush = !rs;
+  const rs = remote.stamps, legacy = !rs || legacyLocal, J = JSON.stringify, data = {}, st = {}, toLocal = {}; let needPush = !rs, newBase = null;
   quietDirty = false;
   for (const k of new Set([...localKeys(), ...Object.keys(remote.data).filter(isSynced)])){
     const L = localStorage.getItem(k) != null, R = k in remote.data, lv = store.get(k, null), rv = remote.data[k];
     const lt = L ? localTime(k) : -1, rt = R ? (rs ? rs[k] || 0 : remote.updatedAt || 0) : -1;
     let v = rt > lt ? rv : lv, t = Math.max(lt, rt);
+    const sec = k === "sections", base = sec ? store.get("syncBase", null) : null;
     if (L && R && J(lv) !== J(rv)){
       const lose = rt > lt ? lv : rv, w = v;
-      if (k === "pfHist") v = joinHist(w || {}, lose); else if (k === "noteTold") v = { ...lose, ...w }; else if (legacy) v = joinOld(k, w, lose);
-      if (J(v) !== J(w)) t = Date.now();
+      if (k === "pfHist") v = joinHist(w || {}, lose); else if (k === "noteTold") v = { ...lose, ...w }; 
+      else if (sec && rs && legacyLocal) { v = rv; t = rt; } // a new device starts with the default lists: take yours, do not add the defaults back
+      else if (sec && base) v = J(lv) === J(base) ? rv : J(rv) === J(base) ? lv : mergeLists(base, w, lose);
+      else if (legacy) v = joinOld(k, w, lose);
+      if (J(v) !== J(w) && !(sec && J(v) === J(rv))) t = Date.now();
     }
     data[k] = v; st[k] = t;
     if (!R || J(v) !== J(rv)) needPush = true;
     if (!L || J(v) !== J(lv)) toLocal[k] = v;
     if (apply || !(k in toLocal)) keyStamps[k] = t;
+    if (sec && (apply || !(k in toLocal))) newBase = v;
   }
   if (needPush){ const p = await gh("/gists/" + gistId, { method:"PATCH", body: J(gistBody(pack(data, st))) }); if (!p.ok) throw new Error(p.status); }
+  if (newBase) origSet("syncBase", newBase);
   saveStamps();
   if (!apply) return;
   legacyLocal = false;
@@ -1055,6 +1069,16 @@ async function restoreSnap(data, what){
   if (ghToken) await push();
   location.reload();
 }
+// The same app in two windows shares one storage: take over the other window's changes, never write old lists over them
+let staleTab = false;
+window.addEventListener("storage", e => {
+  if (!e.key || !isSynced(e.key) || QUIET.includes(e.key) || /^push/.test(e.key)) return;
+  if (e.key === "syncStamps") return;
+  if (e.key === "sections"){ const s = store.get("sections", null); if (s){ sections = s; list = allItems(); renderList(); loadQuotes(); } }
+  else if (e.key === "alerts"){ alerts = store.get("alerts", []); drawVer++; }
+  else if (document.hidden) staleTab = true;
+});
+document.addEventListener("visibilitychange", () => { if (!document.hidden && staleTab && !document.querySelector("dialog[open]")){ frozen = true; location.reload(); } });
 // Don't lose the last change when the app goes to the background (phone)
 document.addEventListener("visibilitychange", () => { if (document.hidden && (pushTimer || quietDirty)){ clearTimeout(pushTimer); pushTimer = null; push(); } });
 const syncBtn = topBtn("sync", "", "Synchronizace mezi zařízeními", openSync);
