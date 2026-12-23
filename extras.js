@@ -582,7 +582,7 @@ topBtn("compare", "Porovnat", "Porovnat s indexem nebo jinou akcií", openCompar
 // 4) ALERTS – price levels and drawn lines; notify while the app is open
 // =====================================================================
 let alerts = store.get("alerts", []);
-const saveAlerts = () => { store.set("alerts", alerts); drawVer++; };
+const saveAlerts = () => { store.set("alerts", alerts); drawVer++; pushSoon(); };
 const LINE_TYPES = ["hline","hray","trend","ray","extended","infoline"];
 function lineLevel(a){
   if (a.kind !== "line") return a.price;
@@ -669,9 +669,9 @@ function checkAlerts(){
     if (a.drawingId && !store.get("draw:" + a.sym, []).some(d => d.id === a.drawingId)) continue; // its drawing is gone
     a.active = true; a.fired = true; ch = true;
   }
-  if (ch) saveAlerts(); // runs before sync wraps store.set, so it does not count as a newer change
+  if (ch) store.set("alerts", alerts); // runs before sync wraps store.set, so it does not count as a newer change
 }
-HOOKS.afterQuotes.push(checkAlerts);
+// checkAlerts runs from section 24 (only when the server is not doing it)
 HOOKS.extraTickers.push(() => alerts.filter(a => a.active).map(a => a.sym));
 HOOKS.itemMenu.push((p, full) => popBtn(p, "🔔 Alert na cenu…", () => {
   const q = quotes[full], v = prompt(`Alert pro ${symOf(full)[1]} – při jaké ceně?`, q && q.close != null ? fmtP(q, q.close) : "");
@@ -730,7 +730,7 @@ function openAlerts(){
     const perm = "Notification" in window ? Notification.permission : "unsupported";
     b.innerHTML = `<div class="xrow"><input id="as" placeholder="Symbol" value="${esc(current)}" style="width:150px;text-transform:uppercase"><input id="ap" type="number" step="any" placeholder="Cena" style="width:120px"><input id="an" placeholder="Poznámka (nepovinné)" style="flex:1;min-width:120px"><button class="primary" id="aa">Přidat</button></div>
       <p class="xnote">Alert na čáru nebo box: vyber v grafu čáru (upozorní při protnutí) nebo box (upozorní při vstupu do zóny, resp. opuštění, když už cena v zóně je) a klikni na 🔔. Po spuštění alert zůstává zapnutý: znovu se ozve, až cena odejde aspoň o 0,5 % a zase se vrátí. Kontrola každou minutu; ceny zpožděné ~15 min, u právě otevřené americké akcie během seance živě.<br>
-      ⚠️ Funguje jen při otevřené aplikaci (může být na pozadí). Při úplně zavřené aplikaci by bylo potřeba vlastní server.</p>
+      Bez zapnutých oznámení níže se ceny hlídají jen při otevřené aplikaci.</p><div id="pxBox"></div>
       <div class="xrow">${perm === "granted" ? "✅ Oznámení povolena" : perm === "denied" ? "🚫 Oznámení jsou v prohlížeči zakázaná – povol je v nastavení webu." : perm === "unsupported" ? "Tento prohlížeč oznámení nepodporuje (na iPhonu fungují jen v aplikaci přidané na plochu, iOS 16.4+)." : '<button class="xbtn" id="aperm">Povolit oznámení</button>'}</div>
       <table class="xt"><thead><tr><th>Symbol</th><th>Podmínka</th><th>Stav</th><th></th></tr></thead><tbody>
       ${alerts.slice().reverse().map(a => { const lvl = a.kind === "zone" ? null : lineLevel(a); return `<tr><td><b>${esc(symOf(a.sym)[1])}</b>${a.note ? `<br><small style="color:var(--muted)">${esc(a.note)}</small>` : ""}</td>
@@ -738,14 +738,15 @@ function openAlerts(){
         <td>${a.active && !a.fired ? "čeká" : `<span class="up">spuštěn</span>`}${a.active && a.fired ? ", čeká, až cena odejde" : ""}${a.hit ? `<br><small style="color:var(--muted)">naposledy ${new Date(a.hit).toLocaleString("cs-CZ")}</small>` : ""}</td>
         <td>${!a.active ? `<button class="xbtn" data-re="${a.id}">Znovu</button> ` : ""}<button class="xbtn danger" data-del="${a.id}">×</button></td></tr>`; }).join("") || '<tr><td colspan="4" class="xnote">Žádné alerty.</td></tr>'}
       </tbody></table>`;
+    pushBox(b.querySelector("#pxBox"), re);
     b.querySelector("#aa").onclick = () => { let s = b.querySelector("#as").value.trim().toUpperCase(); if (!s.includes(":")) s = list.find(x => x.endsWith(":" + s)) || s;
       const price = parseFloat(b.querySelector("#ap").value); if (!(price > 0)) return alert("Zadej cenu.");
       addAlert({ sym:s, kind:"price", price, note: b.querySelector("#an").value.trim() }); loadQuotes(); re(); };
     const pb = b.querySelector("#aperm"); if (pb) pb.onclick = async () => { await askNotify(); re(); };
     b.querySelectorAll("[data-del]").forEach(x => x.onclick = () => { alerts = alerts.filter(a => String(a.id) !== x.dataset.del); saveAlerts(); re(); });
     b.querySelectorAll("[data-re]").forEach(x => x.onclick = () => { const a = alerts.find(a => String(a.id) === x.dataset.re); const q = quotes[a.sym];
-      if (a.kind === "zone"){ const z = zoneRange(a); if (z) armZone(a, z, q && q.close); a.active = true; a.fired = false; saveAlerts(); re(); return; }
-      const lvl = lineLevel(a); if (q && lvl != null) a.dir = lvl >= q.close ? "above" : "below"; a.active = true; a.fired = false; saveAlerts(); re(); });
+      if (a.kind === "zone"){ const z = zoneRange(a); if (z) armZone(a, z, q && q.close); a.active = true; a.fired = false; a.at = Date.now(); saveAlerts(); re(); return; }
+      const lvl = lineLevel(a); if (q && lvl != null) a.dir = lvl >= q.close ? "above" : "below"; a.active = true; a.fired = false; a.at = Date.now(); saveAlerts(); re(); });
   }, true);
 }
 topBtn("alert", "Alerty", "Cenové alerty", openAlerts);
@@ -904,7 +905,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["noteTold","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["noteTold","pushKey","pushOn","pushMacro","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 // Every synced key has its own time of last real change (syncStamps). Sync = read the Gist, keep the newer version of
 // each key, write the result back – so opening the app on a phone can't overwrite newer lists from the computer.
@@ -1347,8 +1348,9 @@ function openCalendar(){
   modal("Kalendář událostí", (b, re) => {
     const names = scope === "all" || scope === "held" ? pfNames() : [scope];
     let ev = collectEvents(scope !== "all");
-    if (names.length === 1) ev = ev.filter(e => ((portfolios[scope][e.s] || {}).qty || 0) > 0);
+    if (names.length === 1) ev = ev.filter(e => ((portfolios[names[0]][e.s] || {}).qty || 0) > 0);
     b.innerHTML = `<div class="chips">${[["held", "Všechna portfolia"], ...pfNames().map(n => [n, n]), ["all", "Celý seznam"]].map(([v, l]) => `<button data-h="${esc(v)}" class="${scope === v ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
+    b.innerHTML += `<div id="macroBox"></div>`;
     // Dividends paid out in the next 30 days, per portfolio
     const sums = {}; ev.filter(e => e.kind === "pay" && e.t * 1000 - Date.now() < 30 * 864e5).forEach(e => divPerPf(e.s, e.amt, e.cur, names).forEach(x => sums[x.n] = (sums[x.n] || 0) + x.v));
     if (Object.keys(sums).length) b.innerHTML += `<div class="xsum">${Object.entries(sums).map(([n, v]) => `<div><small style="color:${pfColor(n)}">${esc(n)} – výplaty do 30 dní</small><b>${czk(v)}</b></div>`).join("")}</div>`;
@@ -1365,6 +1367,7 @@ function openCalendar(){
     }
     if (body){ tbl.innerHTML = `<thead><tr><th>Akcie</th><th>Událost</th><th>Kdy</th><th>Dividenda · podle portfolií</th></tr></thead><tbody>${body}</tbody>`; b.appendChild(tbl); }
     b.appendChild(el("p", { className:"xnote" }, "Den předem (u otevřené aplikace) přijde upozornění na výsledky, ex-dividend a výplatu u akcií, které držíš. Data z TradingView, Částky = kusy v daném portfoliu × dividenda na akcii, přepočteno na Kč."));
+    macroBox(b.querySelector("#macroBox"));
     b.querySelectorAll("[data-h]").forEach(x => x.onclick = () => { scope = x.dataset.h; store.set("calScope", scope); re(); });
     b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => { document.querySelector("dialog[open]").close(); select(tr.dataset.s); });
   }, true);
@@ -2144,6 +2147,232 @@ css.textContent += `
     .xt th:first-child, .xt td:first-child { position:sticky; left:0; background:#0b0d12; z-index:1; }
   }
 `;
+
+// =====================================================================
+// 24) PUSH – alerts and macro news while the app is closed (the user's own Cloudflare Worker checks prices every 2 min)
+// =====================================================================
+// When push is on, the server decides when an alert fires; the app only shows its state, so nothing is reported twice.
+let srv = { run:0, tried:0, missing:[] }, pushSent = store.get("pushSent", null), pushErr = "", pushTimer2 = null, pushUp = false;
+const pushOn = () => !!store.get("pushOn", false) && !!proxyOf() && !!store.get("pushKey", "");
+const srvOk = () => pushOn() && Date.now() - Math.max(srv.run, (pushSent && pushSent.t) || 0) < 45 * 60e3;
+async function pushApi(path, body, base = proxyOf()){
+  const key = store.get("pushKey", ""), h = body ? { "Content-Type":"application/json" } : {}; if (key && !/info|macro/.test(path)) h["X-Key"] = key; // info and macro: plain request, so an older worker can answer too
+  const r = await fetch(base + path, body ? { method:"POST", headers:h, body: JSON.stringify(body) } : { headers:h });
+  let j; try { j = await r.json(); } catch { throw new Error("old"); } // the older worker answers with plain text
+  if (!r.ok || j.error) throw new Error(j.error || r.status);
+  return j;
+}
+const pushErrTxt = e => ({ old:"Ve Workeru je ještě starý kód.", "no-kv":"Worker nemá připojené úložiště DATA.", key:"Oznámení už zapnulo jiné zařízení s jiným klíčem. Nech tu nejdřív proběhnout synchronizaci (⚙ → Synchronizace) a zkus to znovu." }[e && e.message] || "Server neodpověděl (" + (e && e.message || e) + ").");
+// What the server needs to know about each alert: the price level, the zone, or the line as two points
+function pushPayload(){
+  const out = [];
+  for (const a of alerts){
+    if (!a.active) continue;
+    const o = { id:a.id, at:a.at || a.id, sym:a.sym, name:symOf(a.sym)[1], kind:a.kind, dir:a.dir, note:a.note || "", fired:!!a.fired, hit:a.hit || 0 };
+    if (a.kind === "zone"){ const z = zoneRange(a); if (!z) continue; [o.lo, o.hi] = z; }
+    else if (a.kind === "line"){
+      const d = store.get("draw:" + a.sym, []).find(x => x.id === a.drawingId); if (!d || !d.pts || !d.pts.length) continue;
+      if (d.type === "hline" || d.type === "hray" || d.pts.length < 2) o.lvl = d.pts[0].p;
+      else o.seg = [d.pts[0].t, d.pts[0].p, d.pts[1].t, d.pts[1].p, d.type === "trend" || d.type === "infoline"];
+    } else o.lvl = a.price;
+    out.push(o);
+  }
+  return { alerts: out, macro: store.get("pushMacro", { morning:true, result:true }) };
+}
+// Compare without the state (dir/fired/hit) – that belongs to the server
+const pushSig = p => JSON.stringify([p.alerts.map(({ dir, fired, hit, ...x }) => x), p.macro]);
+async function pushSend(force){
+  if (!pushOn() || !syncReady) return;
+  const p = pushPayload(), sig = pushSig(p); if (!force && pushSent && pushSent.sig === sig) return;
+  try { await pushApi("/push/alerts", p); pushSent = { sig, t: Date.now() }; store.set("pushSent", pushSent); pushErr = ""; }
+  catch (e) { pushErr = pushErrTxt(e); }
+}
+const pushSoon = () => { clearTimeout(pushTimer2); pushTimer2 = setTimeout(() => pushSend(), 3000); };
+// Take over what the server has already reported
+async function pushPull(){
+  if (!pushOn() || Date.now() - srv.tried < 50e3) return;
+  srv.tried = Date.now();
+  try {
+    const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, alerts: s.alerts }; pushErr = "";
+    let ch = false;
+    for (const a of alerts){
+      const x = s.a[a.id]; if (!a.active || !x || x.at !== (a.at || a.id)) continue;
+      if (!!a.fired === !!x.fired && a.dir === x.dir && (a.hit || 0) === (x.hit || 0)) continue;
+      if (!pushUp && x.hit > (a.hit || 0) && Date.now() - x.hit < 6 * 60e3) notify(`${symOf(a.sym)[1]}: alert spuštěn`, `Cena ${fmt(x.px)}${a.note ? " · " + a.note : ""}`); // this device has no push
+      a.fired = !!x.fired; a.dir = x.dir; if (x.hit){ a.hit = x.hit; a.hitPrice = x.px; } ch = true;
+    }
+    if (ch){ origSet("alerts", alerts); drawVer++; } // not a change made by the user → must not win the sync
+    return ch;
+  } catch (e) { pushErr = pushErrTxt(e); }
+}
+HOOKS.afterQuotes.push(async () => { if (pushOn()){ await pushPull(); await pushSend(); } if (!srvOk()) checkAlerts(); });
+
+const pushCan = () => "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
+const mySub = async () => { try { const r = await navigator.serviceWorker.getRegistration(); return r && await r.pushManager.getSubscription(); } catch { return null; } };
+const devName = () => /iPhone|iPad/.test(navigator.userAgent) ? "iPhone" : /Android/.test(navigator.userAgent) ? "Android" : "Počítač";
+async function pushEnable(){
+  if (await Notification.requestPermission() !== "granted") throw new Error("Oznámení nejsou povolená – povol je v nastavení zařízení.");
+  if (!syncReady) throw new Error("Počkej, až doběhne synchronizace, a zkus to znovu.");
+  const { vapid } = await pushApi("/push/info");
+  if (!store.get("pushKey", "")) store.set("pushKey", [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, "0")).join(""));
+  const reg = await navigator.serviceWorker.ready, raw = Uint8Array.from(atob(vapid.replace(/-/g, "+").replace(/_/g, "/")), c => c.charCodeAt(0));
+  let sub = await reg.pushManager.getSubscription();
+  if (sub && String(new Uint8Array(sub.options.applicationServerKey || new ArrayBuffer(0))) !== String(raw)){ await sub.unsubscribe(); sub = null; } // made for an older server key
+  if (!sub) sub = await reg.pushManager.subscribe({ userVisibleOnly:true, applicationServerKey: raw });
+  await pushApi("/push/sub", { sub: sub.toJSON(), name: devName() });
+  store.set("pushOn", true); pushUp = true; await pushSend(true);
+}
+async function pushDisable(){
+  const sub = await mySub(); if (!sub) return;
+  const r = await pushApi("/push/sub", { sub: sub.toJSON(), remove:true });
+  await sub.unsubscribe(); pushUp = false; if (!r.devices) store.set("pushOn", false); // nobody left → the app checks prices itself again
+}
+const PUSH_STEPS = `<ol style="margin:6px 0 8px;padding-left:20px;line-height:1.6">
+  <li>Na <a href="https://dash.cloudflare.com" target="_blank" rel="noopener" style="color:var(--accent)">dash.cloudflare.com</a> otevři <b>Workers KV</b> (v nabídce Storage &amp; databases) a vytvoř úložiště (<b>Create instance</b>), název třeba <b>charts</b>.</li>
+  <li>Otevři svůj Worker <b>charts-news → Bindings → Add binding → KV namespace</b>. Variable name napiš přesně <b>DATA</b>, vyber úložiště charts a ulož.</li>
+  <li><b>Edit code</b>: smaž starý kód, vlož nový a dej <b>Deploy</b>. <button class="xbtn" id="pxCopy">Kopírovat nový kód</button></li>
+  <li><b>Settings → Triggers → Cron Triggers</b> (Add) a vlož <b>*/2 * * * *</b> (kontrola každé 2 minuty).</li>
+  <li>Vrať se sem a dej <b>Zkusit znovu</b>.</li></ol>`;
+async function pushBox(box, relist){
+  const draw = h => { box.innerHTML = `<div class="why" style="font-size:13px"><b>📲 Oznámení při zavřené aplikaci</b><br>${h}</div>`; };
+  const again = () => pushBox(box, relist);
+  if (!proxyOf()) return draw("Nejdřív je potřeba Cloudflare Worker – nastavíš ho v okně Zprávy.");
+  draw("Zjišťuji stav…");
+  const info = () => pushApi("/push/info");
+  try { await info().catch(e => { if (!(e instanceof TypeError)) throw e; return new Promise(r => setTimeout(r, 1200)).then(info); }); } catch (e) { // one retry when the connection drops
+    draw(`${esc(pushErrTxt(e))} ${/old|no-kv/.test(e.message) ? `Jednorázové nastavení (asi 5 minut):${PUSH_STEPS}` : ""}<button class="xbtn" id="pxAgain">Zkusit znovu</button> <span id="pxMsg"></span>`);
+    box.querySelector("#pxAgain").onclick = again;
+    const c = box.querySelector("#pxCopy"); if (c) c.onclick = async () => { try { await navigator.clipboard.writeText(await (await fetch("cloudflare-news-proxy.js", { cache:"no-cache" })).text()); c.textContent = "✓ Zkopírováno"; } catch { window.open("cloudflare-news-proxy.js"); } };
+    return;
+  }
+  if (!pushCan()) return draw("Tady oznámení nejdou zapnout. Na iPhonu fungují jen v aplikaci přidané na plochu (iOS 16.4 a novější).");
+  const sub = pushOn() && await mySub(); pushUp = !!sub; srv.tried = 0; if (await pushPull() && relist && box.isConnected) return relist(); // the list above shows the state too
+  const m = store.get("pushMacro", { morning:true, result:true }), waiting = pushOn() && srv.alerts > 0 && pushSent && Date.now() - pushSent.t > 6 * 60e3 && Date.now() - srv.run > 45 * 60e3;
+  draw(`${sub ? `✅ Na tomto zařízení zapnuto${srv.devices > 1 ? ` (celkem zařízení: ${srv.devices})` : ""}.` : "Server hlídá ceny každé 2 minuty a pošle oznámení, i když je aplikace zavřená. Zapni zvlášť na mobilu i na počítači."}
+    ${srv.run && pushOn() ? `<br><small style="color:var(--muted)">Server hlídá ${srv.alerts} alertů, poslední záznam ${new Date(srv.run).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })}</small>` : ""}
+    ${waiting ? `<br><span style="color:${DN}">⚠️ Server ceny nekontroluje – zkontroluj ve Workeru Cron Trigger */2 * * * *.</span>` : ""}
+    ${pushErr && pushOn() ? `<br><span style="color:${DN}">⚠️ ${esc(pushErr)}</span>` : ""}
+    ${srv.missing.length && pushOn() ? `<br><small style="color:var(--muted)">Bez ceny na serveru: ${srv.missing.map(s => esc(symOf(s)[1])).join(", ")}</small>` : ""}
+    <div class="xrow" style="margin:8px 0 4px">${sub ? '<button class="xbtn" id="pxTest">Poslat zkušební</button><button class="xbtn" id="pxOff">Vypnout tady</button>' : '<button class="primary" id="pxOn">Zapnout na tomto zařízení</button>'}</div>
+    ${pushOn() ? `<label style="display:block;margin-top:6px"><input type="checkbox" id="pxM" ${m.morning ? "checked" : ""}> Ráno přehled, jaká makrodata dnes vyjdou</label>
+    <label style="display:block;margin-top:4px"><input type="checkbox" id="pxR" ${m.result ? "checked" : ""}> Výsledek hned po zveřejnění (inflace, sazby, zaměstnanost…)</label>` : ""}
+    <span id="pxMsg"></span>`);
+  const msg = t => { const s = box.querySelector("#pxMsg"); if (s) s.innerHTML = "<br>" + esc(t); };
+  const on = (id, f) => { const x = box.querySelector(id); if (x) x.onclick = async () => { x.disabled = true; try { await f(); } catch (e) { x.disabled = false; msg(/^(old|no-kv|key|\d+)$/.test(e.message) ? pushErrTxt(e) : e.message); } }; };
+  on("#pxOn", async () => { await pushEnable(); await again(); });
+  on("#pxOff", async () => { await pushDisable(); await again(); });
+  on("#pxTest", async () => { const r = await pushApi("/push/test", {}), bad = r.res.filter(x => x.status >= 300); msg(bad.length ? "Nedoručeno: " + bad.map(x => `${x.name} (${x.status})`).join(", ") : "Odesláno, za chvíli přijde oznámení."); box.querySelector("#pxTest").disabled = false; });
+  const sv = () => { store.set("pushMacro", { morning: box.querySelector("#pxM").checked, result: box.querySelector("#pxR").checked }); pushSoon(); };
+  ["#pxM", "#pxR"].forEach(i => { const x = box.querySelector(i); if (x) x.onchange = sv; });
+}
+// The push also shows inside an open app; a tap on it opens that chart
+if ("serviceWorker" in navigator) navigator.serviceWorker.addEventListener("message", e => {
+  const d = e.data || {};
+  if (d.push){ toast(`<b>${esc(d.push.title)}</b><br>${esc(d.push.body).replace(/\n/g, "<br>")}`, 20000); beep(); srv.tried = 0; pushPull(); }
+  if (d.go && d.go.includes(":")) select(d.go);
+});
+{
+  const go = new URLSearchParams(location.search).get("sym");
+  if (go && /^[A-Z0-9_]+:[A-Z0-9._!-]+$/i.test(go)){ history.replaceState(null, "", location.pathname); setTimeout(() => select(go), 0); }
+}
+mySub().then(async s => { pushUp = !!s && pushOn(); if (pushUp) try { await pushApi("/push/sub", { sub: s.toJSON(), name: devName() }); } catch {} }); // the address can change over time
+
+// ----- Macro calendar (from the worker) in the Calendar window -----
+let macroC = { at:0, ev:[] };
+async function macroBox(box){
+  if (!proxyOf()) return;
+  const flag = { US:"🇺🇸", EU:"🇪🇺", CZ:"🇨🇿" }, v = (e, x) => x == null ? "–" : String(x).replace(".", ",") + e.unit;
+  try {
+    if (Date.now() - macroC.at > 10 * 60e3) macroC = { at: Date.now(), ev: (await pushApi("/macro")).events };
+    const day = t => new Date(t).toLocaleDateString("cs-CZ", { weekday:"short", day:"numeric", month:"numeric" }), today = day(Date.now());
+    const ev = macroC.ev, first = ev.filter(e => e.t > Date.now() - 864e5 && e.t < Date.now() + 7 * 864e5);
+    const row = e => `<tr${e.t < Date.now() ? ' style="opacity:.75"' : ""}><td>${day(e.t) === today ? "<b>dnes</b>" : day(e.t)} ${new Date(e.t).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })}</td><td>${flag[e.cc] || ""} ${esc(e.name)}</td><td><b>${v(e, e.act)}</b></td><td>${v(e, e.fc)}</td><td>${v(e, e.prev)}</td></tr>`;
+    box.innerHTML = `<details class="more" open><summary>Makrodata (7 dní)</summary>${first.length ? `<table class="xt"><thead><tr><th>Kdy</th><th>Údaj</th><th>Výsledek</th><th>Čeká se</th><th>Minule</th></tr></thead><tbody>${first.map(row).join("")}</tbody></table>` : '<p class="xnote">Žádná důležitá data.</p>'}</details><div class="heatH">Výsledky a dividendy</div>`;
+  } catch (e) { macroC.at = 0; box.innerHTML = `<p class="xnote">${e.message === "old" ? "Makrodata tu budou, až do Cloudflare Workeru vložíš nový kód (okno Alerty → Oznámení při zavřené aplikaci)." : "Makrodata se nepodařilo načíst."}</p>`; }
+}
+
+// =====================================================================
+// 25) PORTFOLIO RISK – what moves together, biggest risks, market drop (Yahoo daily closes, last year)
+// =====================================================================
+SYMI.risk = '<path d="M10 3l7.5 13h-15z"/><path d="M10 8v4M10 14v.2"/>';
+const YH_EX = { XETR:".DE", FWB:".F", LSE:".L", PSECZ:".PR", TSX:".TO", SIX:".SW", GPW:".WA", VIE:".VI", HKEX:".HK", TSE:".T", MIL:".MI", BME:".MC", OMXSTO:".ST", OMXCOP:".CO", OSL:".OL" };
+function yhSym(s){
+  const [ex, t] = symOf(s); if (US_EX.test(ex)) return t.replace(/\./g, "-");
+  if (YH_EX[ex]) return t.replace(/\./g, "-") + YH_EX[ex];
+  if (ex === "EURONEXT"){ const c = (quotes[s] || {}).currency === "EUR" ? ({ Netherlands:".AS", France:".PA", Belgium:".BR", Portugal:".LS" })[(fund[s] || {}).country] : null; return c ? t + c : null; }
+  const c = /^(BINANCE|BYBIT|COINBASE|KRAKEN|BITSTAMP|OKX|CRYPTO)$/.test(ex) && t.match(/^([A-Z0-9]+?)USD[TC]?(\.P)?$/); return c ? c[1] + "-USD" : null;
+}
+let riskPx = {}, riskAt = 0; // yahoo symbol → { day: close }
+async function loadRisk(ys){
+  if (Date.now() - riskAt > 6 * 36e5) riskPx = {};
+  const want = ys.filter(y => !riskPx[y]), parts = []; for (let i = 0; i < want.length; i += 15) parts.push(want.slice(i, i + 15));
+  await Promise.all(parts.map(async p => {
+    const r = await nf(`https://query2.finance.yahoo.com/v8/finance/spark?range=1y&interval=1d&symbols=${encodeURIComponent(p.join(","))}`); if (!r.ok) throw new Error(r.status);
+    const j = await r.json();
+    p.forEach(y => { const x = j[y], o = {}; if (x && x.timestamp && x.close) x.timestamp.forEach((t, i) => { if (x.close[i] > 0) o[new Date(t * 1000).toISOString().slice(0, 10)] = x.close[i]; }); riskPx[y] = o; });
+  }));
+  riskAt = Date.now();
+}
+// rows: [{ sym, w, px:{day:close} }], mkt: {day:close} → all the numbers (w = share of the portfolio, sums to 1)
+function riskCalc(rows, mkt){
+  const days = Object.keys(mkt).sort(), n = rows.length; // S&P trading days; a missing day keeps the last price
+  const ret = px => { let last = null; const c = days.map(d => px[d] != null ? (last = px[d]) : last); return days.slice(1).map((_, i) => c[i] != null && c[i + 1] != null ? c[i + 1] / c[i] - 1 : null); };
+  const R = rows.map(r => ret(r.px)), M = ret(mkt);
+  const cov = (a, b) => { let k = 0, sa = 0, sb = 0, s = 0; for (let i = 0; i < a.length; i++) if (a[i] != null && b[i] != null){ k++; sa += a[i]; sb += b[i]; s += a[i] * b[i]; } return k > 40 ? (s - sa * sb / k) / (k - 1) : null; };
+  const corr = (a, b) => { const A = a.map((x, i) => b[i] == null ? null : x), B = b.map((x, i) => a[i] == null ? null : x), c = cov(A, B), va = cov(A, A), vb = cov(B, B); return c != null && va > 0 && vb > 0 ? c / Math.sqrt(va * vb) : 0; };
+  const P = M.map((_, i) => { let s = 0, w = 0; R.forEach((r, k) => { if (r[i] != null){ s += r[i] * rows[k].w; w += rows[k].w; } }); return w > 0.5 ? s / w : null; });
+  const vp = cov(P, P), vm = cov(M, M), C = R.map((a, i) => R.map((b, j) => i === j ? 1 : 0));
+  for (let i = 0; i < n; i++) for (let j = i + 1; j < n; j++) C[i][j] = C[j][i] = corr(R[i], R[j]);
+  const share = R.map((r, i) => { const c = cov(r, P); return c != null && vp ? rows[i].w * c / vp : null; }), sum = share.reduce((a, x) => a + (x || 0), 0) || 1;
+  let q = 0; rows.forEach((a, i) => rows.forEach((b, j) => { q += a.w * b.w * C[i][j]; }));
+  // Groups: join the two most similar groups while their average correlation is at least 0.55
+  let G = rows.map((_, i) => [i]); const avg = (a, b) => { let s = 0; a.forEach(i => b.forEach(j => { s += C[i][j]; })); return s / (a.length * b.length); };
+  for (;;){ let best = 0.55, at = null; for (let i = 0; i < G.length; i++) for (let j = i + 1; j < G.length; j++){ const c = avg(G[i], G[j]); if (c >= best){ best = c; at = [i, j]; } } if (!at) break; G[at[0]] = G[at[0]].concat(G[at[1]]); G.splice(at[1], 1); }
+  const groups = G.filter(g => g.length > 1).map(g => { let s = 0, k = 0; g.forEach((i, x) => g.slice(x + 1).forEach(j => { s += C[i][j]; k++; })); return { syms: g.sort((a, b) => rows[b].w - rows[a].w).map(i => rows[i].sym), w: g.reduce((a, i) => a + rows[i].w, 0), corr: s / k }; }).sort((a, b) => b.w - a.w);
+  let v = 1, top = 1, dd = 0, worst = null; P.forEach((x, i) => { if (x == null) return; v *= 1 + x; top = Math.max(top, v); dd = Math.min(dd, v / top - 1); if (!worst || x < worst.x) worst = { x, d: days[i + 1] }; });
+  return { vol: vp ? Math.sqrt(vp * 252) : null, volM: vm ? Math.sqrt(vm * 252) : null, beta: vm && vp ? cov(P, M) / vm : null, bets: q > 0 ? 1 / q : null, share: share.map(x => x == null ? null : x / sum), groups, dd, worst };
+}
+function openRisk(view){
+  let busy = false, err = "", drop = 20;
+  modal("Rizika portfolia", (b, re) => {
+    const names = pfNames(); if (view !== "Vše" && !portfolios[view]) view = "Vše"; const sel = view === "Vše" ? names : [view];
+    const all = [...new Set(sel.flatMap(n => Object.keys(portfolios[n])))].map(s => posOf(s, sel)).filter(p => p && p.valueCZK > 0).sort((a, c) => c.valueCZK - a.valueCZK), tot = all.reduce((a, r) => a + r.valueCZK, 0);
+    const head = `<div class="xrow">${["Vše", ...names].map(n => `<button class="xbtn" data-v="${esc(n)}" style="${n === view ? "border-color:var(--accent);color:var(--accent)" : ""}">${esc(n)}</button>`).join("")}</div>`;
+    const wire = () => { b.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { view = x.dataset.v; re(); }); b.querySelectorAll("[data-dr]").forEach(x => x.onclick = () => { drop = +x.dataset.dr; re(); }); };
+    if (!all.length){ b.innerHTML = head + '<p class="xnote">V tomto portfoliu nejsou pozice s cenou.</p>'; return wire(); }
+    if (!proxyOf()){ b.innerHTML = head + '<p class="xnote">Historie cen se načítá přes Cloudflare Worker – nastavíš ho v okně Zprávy.</p>'; return wire(); }
+    const ys = ["SPY", ...new Set(all.map(p => yhSym(p.sym)).filter(Boolean))];
+    if (err || ys.some(y => !riskPx[y]) || Date.now() - riskAt > 6 * 36e5){
+      b.innerHTML = head + `<p class="xnote">${err ? "Historii cen se nepodařilo načíst – zkus to za chvíli." : "Načítám historii cen za poslední rok…"}</p>`; wire();
+      if (!busy && !err){ busy = true; loadRisk(ys).catch(e => { err = String(e); }).finally(() => { busy = false; if (b.isConnected) re(); }); }
+      err = ""; return;
+    }
+    const enough = p => Object.keys(riskPx[yhSym(p.sym)] || {}).length > 60, use = all.filter(enough), miss = all.filter(p => !enough(p)), ut = use.reduce((a, p) => a + p.valueCZK, 0);
+    if (!use.length || !Object.keys(riskPx.SPY).length){ b.innerHTML = head + '<p class="xnote">Pro tyhle pozice není k dispozici historie cen.</p>'; return wire(); }
+    const k = riskCalc(use.map(p => ({ sym:p.sym, w:p.valueCZK / ut, px:riskPx[yhSym(p.sym)] })), riskPx.SPY), nm = s => esc(symOf(s)[1]), P = (x, d = 0) => x == null ? "–" : fmt(x * 100, d) + " %";
+    const sec = {}; all.forEach(p => { const x = (fund[p.sym] || {}).sector, n = SECT[x] || x; if (n) sec[n] = (sec[n] || 0) + p.valueCZK / tot; }); const s1 = Object.entries(sec).sort((a, c) => c[1] - a[1])[0];
+    const g = k.groups[0], top5 = all.slice(0, 5).reduce((a, p) => a + p.valueCZK, 0) / tot, notes = [];
+    if (g && g.w >= 0.25) notes.push(`<b>${P(g.w)} portfolia se hýbe společně:</b> ${g.syms.slice(0, 8).map(nm).join(", ")}${g.syms.length > 8 ? " a další" : ""}. Když klesne jedna, většinou klesají i ostatní.`);
+    if (all[0].valueCZK / tot >= 0.15) notes.push(`<b>${nm(all[0].sym)} tvoří ${P(all[0].valueCZK / tot)} portfolia.</b> Pokles o 30 % by stál ${czk(all[0].valueCZK * 0.3)}.`);
+    if (s1 && s1[1] >= 0.35) notes.push(`<b>${esc(s1[0])}: ${P(s1[1])} portfolia</b> v jednom sektoru.`);
+    if (k.beta > 1.25) notes.push(`<b>Kolísá víc než trh:</b> když S&P 500 klesl o 1 %, portfolio klesalo v průměru o ${fmt(k.beta, 1)} %.`);
+    const risky = use.map((p, i) => ({ p, w: p.valueCZK / ut, s: k.share[i] })).filter(x => x.s != null).sort((a, c) => c.s - a.s).slice(0, 10), mx = Math.max(...risky.map(x => Math.max(x.s, x.w)), 0.01);
+    b.innerHTML = head + `<div class="xsum"><div><small>Chová se jako</small><b>${k.bets ? fmt(k.bets, 1) : "–"} nezávislých pozic</b><small>ve skutečnosti ${use.length}</small></div>
+      <div><small>Roční kolísání</small><b>±${P(k.vol)}</b><small>S&P 500 ±${P(k.volM)}</small></div>
+      <div><small>Největší propad za rok</small><b class="dn">${P(k.dd)}</b><small>nejhorší den ${k.worst ? P(k.worst.x, 1) + " (" + new Date(k.worst.d).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" }) + ")" : "–"}</small></div>
+      <div><small>Největších 5 pozic</small><b>${P(top5)}</b></div></div>
+      ${notes.length ? `<div class="why">${notes.map(x => `<div style="margin:4px 0">⚠️ ${x}</div>`).join("")}</div>` : '<div class="why">✅ Žádná velká koncentrace: nic nepřekračuje hranice, které tu hlídám.</div>'}
+      <div class="heatH">Kdyby trh klesl</div><div class="xrow">${[10, 20, 35].map(d => `<button class="xbtn" data-dr="${d}" style="${d === drop ? "border-color:var(--accent);color:var(--accent)" : ""}">S&P 500 −${d} %</button>`).join("")}</div>
+      <p style="margin:4px 0 12px">Portfolio by podle minulého roku kleslo asi o <b class="dn">${P(Math.min(1, k.beta * drop / 100))}</b>, tedy o <b class="dn">${czk(Math.min(1, k.beta * drop / 100) * ut)}</b>.</p>
+      <div class="heatH">Co se hýbe společně</div>${k.groups.length ? `<table class="xt"><thead><tr><th>Skupina</th><th>Podíl</th><th>Korelace</th></tr></thead><tbody>${k.groups.slice(0, 8).map(x => `<tr><td style="white-space:normal">${x.syms.map(nm).join(", ")}</td><td><b>${P(x.w)}</b></td><td>${fmt(x.corr, 2)}</td></tr>`).join("")}</tbody></table>` : '<p class="xnote">Žádné akcie se nehýbou výrazně společně.</p>'}
+      <div class="heatH">Kdo dělá nejvíc rizika</div><table class="xt"><thead><tr><th>Akcie</th><th>Podíl portfolia</th><th>Podíl na riziku</th></tr></thead><tbody>${risky.map(x => `<tr><td><b>${nm(x.p.sym)}</b></td><td>${P(x.w)}</td><td><div style="display:flex;align-items:center;gap:8px"><i style="display:block;height:8px;border-radius:4px;width:${Math.max(2, x.s / mx * 110)}px;background:${x.s > x.w * 1.3 ? DN : "var(--accent)"}"></i>${P(x.s)}</div></td></tr>`).join("")}</tbody></table>
+      <p class="xnote">Počítáno z denních cen za poslední rok a z dnešních vah, v měně akcie (bez vlivu kurzu koruny). Korelace 1 = hýbou se úplně stejně, 0 = nezávisle. Červeně: akcie nese aspoň o třetinu víc rizika, než kolik má v portfoliu místa. Je to popis minulosti, ne předpověď.${miss.length ? `<br>Bez historie cen, ve výpočtu chybí: ${miss.map(p => nm(p.sym)).join(", ")} (${P(1 - ut / tot)} portfolia).` : ""}</p>`;
+    wire();
+  }, true);
+  loadFund();
+}
+topBtn("risk", "Rizika", "Rizika portfolia – co se hýbe společně", () => openRisk(pfView));
+HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.risk) + "<small>Rizika</small>", false, () => { closeSheet(); openRisk(pfView); }));
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();
