@@ -630,28 +630,46 @@ function addAlert(a){
   a.id = Date.now(); a.active = true; alerts.push(a); saveAlerts(); askNotify();
   toast(`🔔 Alert nastaven: <b>${esc(symOf(a.sym)[1])}</b> ${a.dir === "above" ? "≥" : "≤"} ${fmt(lvl)}`, 5000);
 }
+// An alert stays on after it fires: it waits (fired) until the price moves away from the level, then it's armed again –
+// so it reports every new entry, but stays quiet while the price keeps sitting in the box / behind the line.
+const REARM = 0.005; // 0.5 % away, so small moves around the edge don't fire again and again
 function checkAlerts(){
+  if (!syncReady) return; // the other device may have reported it already
   let changed = false;
   for (const a of alerts){
     if (!a.active) continue;
     const q = quotes[a.sym]; if (!q || q.close == null) continue;
+    const px = q.close, m = px * REARM;
     if (a.kind === "zone"){
       const z = zoneRange(a); if (!z) continue;
-      const inside = inZone(z, q.close);
+      const inside = inZone(z, px);
+      if (a.fired){ if (px < z[0] - m || px > z[1] + m){ a.fired = false; a.dir = "in"; changed = true; } continue; }
       if ((a.dir === "in" && inside) || (a.dir === "out" && !inside)){
-        a.active = false; a.hit = Date.now(); a.hitPrice = q.close; changed = true;
-        const how = a.dir === "in" ? "vstoupila do zóny" : q.close > z[1] ? "opustila zónu nahoru" : "opustila zónu dolů";
-        notify(`${symOf(a.sym)[1]} ${how} ${fmt(z[0])} – ${fmt(z[1])}`, `Cena ${fmt(q.close)}${a.note ? " · " + a.note : ""} (box v grafu)`);
+        const how = a.dir === "in" ? "vstoupila do zóny" : px > z[1] ? "opustila zónu nahoru" : "opustila zónu dolů";
+        a.fired = true; a.hit = Date.now(); a.hitPrice = px; changed = true;
+        notify(`${symOf(a.sym)[1]} ${how} ${fmt(z[0])} – ${fmt(z[1])}`, `Cena ${fmt(px)}${a.note ? " · " + a.note : ""} (box v grafu)`);
       }
       continue;
     }
     const lvl = lineLevel(a); if (lvl == null) continue;
-    if ((a.dir === "above" && q.close >= lvl) || (a.dir === "below" && q.close <= lvl)){
-      a.active = false; a.hit = Date.now(); a.hitPrice = q.close; changed = true;
-      notify(`${symOf(a.sym)[1]} ${a.dir === "above" ? "nad" : "pod"} ${fmt(lvl)}`, `Cena ${fmt(q.close)}${a.note ? " · " + a.note : ""}${a.kind === "line" ? " (čára v grafu)" : ""}`);
+    if (a.fired){ if (a.dir === "above" ? px < lvl - m : px > lvl + m){ a.fired = false; changed = true; } continue; }
+    if ((a.dir === "above" && px >= lvl) || (a.dir === "below" && px <= lvl)){
+      a.fired = true; a.hit = Date.now(); a.hitPrice = px; changed = true;
+      notify(`${symOf(a.sym)[1]} ${a.dir === "above" ? "nad" : "pod"} ${fmt(lvl)}`, `Cena ${fmt(px)}${a.note ? " · " + a.note : ""}${a.kind === "line" ? " (čára v grafu)" : ""}`);
     }
   }
   if (changed) saveAlerts();
+}
+// Alerts that older versions switched off after firing: turn them back on (waiting for the price to leave first)
+{
+  const same = (a, b) => a.sym === b.sym && a.kind === b.kind && (a.drawingId ? a.drawingId === b.drawingId : a.price === b.price && a.dir === b.dir);
+  let ch = false;
+  for (const a of alerts){
+    if (a.active || alerts.some(b => b !== a && b.active && same(a, b))) continue;
+    if (a.drawingId && !store.get("draw:" + a.sym, []).some(d => d.id === a.drawingId)) continue; // its drawing is gone
+    a.active = true; a.fired = true; ch = true;
+  }
+  if (ch) saveAlerts(); // runs before sync wraps store.set, so it does not count as a newer change
 }
 HOOKS.afterQuotes.push(checkAlerts);
 HOOKS.extraTickers.push(() => alerts.filter(a => a.active).map(a => a.sym));
@@ -711,13 +729,13 @@ function openAlerts(){
   modal("Alerty", (b, re) => {
     const perm = "Notification" in window ? Notification.permission : "unsupported";
     b.innerHTML = `<div class="xrow"><input id="as" placeholder="Symbol" value="${esc(current)}" style="width:150px;text-transform:uppercase"><input id="ap" type="number" step="any" placeholder="Cena" style="width:120px"><input id="an" placeholder="Poznámka (nepovinné)" style="flex:1;min-width:120px"><button class="primary" id="aa">Přidat</button></div>
-      <p class="xnote">Alert na čáru nebo box: vyber v grafu čáru (upozorní při protnutí) nebo box (upozorní při vstupu do zóny, resp. opuštění, když už cena v zóně je) a klikni na 🔔. Kontrola každou minutu; ceny zpožděné ~15 min, u právě otevřené americké akcie během seance živě.<br>
+      <p class="xnote">Alert na čáru nebo box: vyber v grafu čáru (upozorní při protnutí) nebo box (upozorní při vstupu do zóny, resp. opuštění, když už cena v zóně je) a klikni na 🔔. Po spuštění alert zůstává zapnutý: znovu se ozve, až cena odejde aspoň o 0,5 % a zase se vrátí. Kontrola každou minutu; ceny zpožděné ~15 min, u právě otevřené americké akcie během seance živě.<br>
       ⚠️ Funguje jen při otevřené aplikaci (může být na pozadí). Při úplně zavřené aplikaci by bylo potřeba vlastní server.</p>
       <div class="xrow">${perm === "granted" ? "✅ Oznámení povolena" : perm === "denied" ? "🚫 Oznámení jsou v prohlížeči zakázaná – povol je v nastavení webu." : perm === "unsupported" ? "Tento prohlížeč oznámení nepodporuje (na iPhonu fungují jen v aplikaci přidané na plochu, iOS 16.4+)." : '<button class="xbtn" id="aperm">Povolit oznámení</button>'}</div>
       <table class="xt"><thead><tr><th>Symbol</th><th>Podmínka</th><th>Stav</th><th></th></tr></thead><tbody>
       ${alerts.slice().reverse().map(a => { const lvl = a.kind === "zone" ? null : lineLevel(a); return `<tr><td><b>${esc(symOf(a.sym)[1])}</b>${a.note ? `<br><small style="color:var(--muted)">${esc(a.note)}</small>` : ""}</td>
         <td>${a.kind === "zone" ? "box: " + zoneTxt(a, zoneRange(a)) : `${a.kind === "line" ? "čára " : ""}${a.dir === "above" ? "≥" : "≤"} ${lvl != null ? fmt(lvl) : "–"}`}</td>
-        <td>${a.active ? "čeká" : `<span class="up">spuštěn ${new Date(a.hit).toLocaleString("cs-CZ")}</span>`}</td>
+        <td>${a.active && !a.fired ? "čeká" : `<span class="up">spuštěn</span>`}${a.active && a.fired ? ", čeká, až cena odejde" : ""}${a.hit ? `<br><small style="color:var(--muted)">naposledy ${new Date(a.hit).toLocaleString("cs-CZ")}</small>` : ""}</td>
         <td>${!a.active ? `<button class="xbtn" data-re="${a.id}">Znovu</button> ` : ""}<button class="xbtn danger" data-del="${a.id}">×</button></td></tr>`; }).join("") || '<tr><td colspan="4" class="xnote">Žádné alerty.</td></tr>'}
       </tbody></table>`;
     b.querySelector("#aa").onclick = () => { let s = b.querySelector("#as").value.trim().toUpperCase(); if (!s.includes(":")) s = list.find(x => x.endsWith(":" + s)) || s;
@@ -726,8 +744,8 @@ function openAlerts(){
     const pb = b.querySelector("#aperm"); if (pb) pb.onclick = async () => { await askNotify(); re(); };
     b.querySelectorAll("[data-del]").forEach(x => x.onclick = () => { alerts = alerts.filter(a => String(a.id) !== x.dataset.del); saveAlerts(); re(); });
     b.querySelectorAll("[data-re]").forEach(x => x.onclick = () => { const a = alerts.find(a => String(a.id) === x.dataset.re); const q = quotes[a.sym];
-      if (a.kind === "zone"){ const z = zoneRange(a); if (z) armZone(a, z, q && q.close); a.active = true; saveAlerts(); re(); return; }
-      const lvl = lineLevel(a); if (q && lvl != null) a.dir = lvl >= q.close ? "above" : "below"; a.active = true; saveAlerts(); re(); });
+      if (a.kind === "zone"){ const z = zoneRange(a); if (z) armZone(a, z, q && q.close); a.active = true; a.fired = false; saveAlerts(); re(); return; }
+      const lvl = lineLevel(a); if (q && lvl != null) a.dir = lvl >= q.close ? "above" : "below"; a.active = true; a.fired = false; saveAlerts(); re(); });
   }, true);
 }
 topBtn("alert", "Alerty", "Cenové alerty", openAlerts);
