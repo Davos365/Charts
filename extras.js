@@ -424,6 +424,7 @@ function openPortfolio(){
     const tabs = ["Vše", ...names].map(n => `<button class="xbtn" data-pf="${esc(n)}" style="${n === pfView ? "border-color:var(--accent);color:var(--accent)" : ""}">${esc(n)}</button>`).join("");
     b.innerHTML = `<div class="xrow">${tabs}<span style="flex:1"></span>
         <label class="xbtn" style="cursor:pointer">📥 Importovat ze Stocktrackeru (.xlsx)<input type="file" id="pfImp" accept=".xlsx,.xls" multiple hidden></label>
+        ${rows.length ? '<button class="xbtn" id="pfDep">💰 Rozdělit vklad</button>' : ""}
         ${names.length > 1 ? '<button class="xbtn" id="pfCmp">👥 Vedle sebe</button>' : ""}${Object.keys(trades).length ? '<button class="xbtn" id="pfEv">🎯 Obchody vs. S&P</button>' : ""}
         <button class="xbtn" id="pfAuto">🔄 Automaticky${Object.keys(stSrc).length ? " ✓" : ""}</button>
         <button class="xbtn" id="pfNew">+ Portfolio</button>${pfView !== "Vše" ? '<button class="xbtn danger" id="pfDel">Smazat portfolio</button>' : ""}</div>
@@ -447,10 +448,11 @@ function openPortfolio(){
     b.querySelectorAll("[data-pf]").forEach(x => x.onclick = () => { pfView = x.dataset.pf; store.set("pfView", pfView); re(); });
     b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => editHolding(tr.dataset.s, pfView !== "Vše" ? pfView : null));
     const al = b.querySelector("#pfAlloc"); if (al) al.onclick = ev => { ev.preventDefault(); openAlloc(pfView); };
+    const pd1 = b.querySelector("#pfDep"); if (pd1) pd1.onclick = () => openDeposit(pfView !== "Vše" ? pfView : null);
     const pc1 = b.querySelector("#pfCmp"), pe1 = b.querySelector("#pfEv"); if (pc1) pc1.onclick = openPfCompare; if (pe1) pe1.onclick = openEval;
     b.querySelector("#pfAuto").onclick = () => openStock(re);
     b.querySelector("#pfNew").onclick = () => { const n = prompt("Název nového portfolia:"); if (n && n.trim()){ portfolios[n.trim()] = portfolios[n.trim()] || {}; pfView = n.trim(); savePf(); re(); } };
-    const del = b.querySelector("#pfDel"); if (del) del.onclick = () => { if (confirm(`Smazat portfolio „${pfView}“?`)){ delete portfolios[pfView]; delete trades[pfView]; store.set("trades", trades); delete stSrc[pfView]; store.set("stSrc", stSrc); pfView = "Vše"; savePf(); re(); } };
+    const del = b.querySelector("#pfDel"); if (del) del.onclick = () => { if (confirm(`Smazat portfolio „${pfView}“?`)){ delete portfolios[pfView]; delete trades[pfView]; store.set("trades", trades); delete targets[pfView]; store.set("targets", targets); delete posLimit[pfView]; store.set("posLimit", posLimit); delete stSrc[pfView]; store.set("stSrc", stSrc); pfView = "Vše"; savePf(); re(); } };
     b.querySelector("#pfImp").onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
       const exist = files.map(f => f.name.replace(/\.xlsx?$/i, "").split(" - ").pop().trim()).filter(n => portfolios[n]);
@@ -1058,7 +1060,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["noteTold","trades","stSrc","stKey","evFrom","trShow","pushKey","pushOn","pushMacro","pushMkt","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["noteTold","trades","stSrc","stKey","evFrom","targets","posLimit","trShow","pushKey","pushOn","pushMacro","pushMkt","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 // Every synced key has its own time of last real change (syncStamps). Sync = read the Gist, keep the newer version of
 // each key, write the result back – so opening the app on a phone can't overwrite newer lists from the computer.
@@ -2313,7 +2315,8 @@ function openToday(){
     b.innerHTML = `<p class="xnote" style="margin:0 0 10px">${esc(day)} · ${sesTxt}</p>
       <div class="tdI">${TD_IDX.filter(s => quotes[s] && quotes[s].close != null).map(s => { const q = quotes[s], v = sessOf(q) === "pre" && q.premarket_change != null ? q.premarket_change : q.change; return `<button data-go="${esc(s)}"><small>${esc({ "SP:SPX":"S&P 500", "NASDAQ:QQQ":"Nasdaq", "TVC:US10Y":"USA 10 let", "TVC:USOIL":"Ropa WTI", "TVC:GOLD":"Zlato", "BINANCE:ETHUSDT.P":"Ethereum", "BINANCE:BTCUSDT.P":"Bitcoin", "FX_IDC:USDCZK":"USD/CZK" }[s] || symOf(s)[1])}</small><b>${fmtP(q, q.close)}</b><span class="${cls(v)}">${v != null ? sign(v) + " %" : ""}</span></button>`; }).join("")}</div>
       ${H(ses === "pre" ? "Co se hýbe před otevřením" : ses === "post" ? "Co se hýbe po zavření" : "Co se dnes hýbe", `<label><input type="checkbox" id="tdAll" ${tdAll ? "checked" : ""}> i sledované</label>`)}
-      ${mv.length ? mv.map(x => `<div class="tdR" data-go="${esc(x.s)}">${logoHtml(x.s)}<div class="m"><b>${esc(symOf(x.s)[1])}</b><small>${esc(why(x.s))}</small></div><div class="v"><b class="${cls(x.v)}">${sign(x.v)} %</b></div></div>`).join("") : `<p class="xnote">Žádná ${tdAll ? "" : "z tvých "}akci${tdAll ? "e" : "í"} se nehýbe o 1 % a víc.</p>`}
+      ${mv.length ? mv.map(x => `<div class="tdR" data-go="${esc(x.s)}">${logoHtml(x.s)}<div class="m"><b>${esc(symOf(x.s)[1])}</b>${whoHolds(x.s).length ? ` <span style="font-size:12px">${whoHolds(x.s).map(h => `<span style="color:${pfColor(h.n)}">${esc(h.n)} ${fmt(h.w, 0)} %</span>`).join(" · ")}</span>` : ""}<small>${esc(why(x.s))}</small></div><div class="v"><b class="${cls(x.v)}">${sign(x.v)} %</b></div></div>`).join("") : `<p class="xnote">Žádná ${tdAll ? "" : "z tvých "}akci${tdAll ? "e" : "í"} se nehýbe o 1 % a víc.</p>`}
+      ${(() => { const h = pfNames().flatMap(hitRows); return h.length ? H("Velikost pozic") + h.slice(0, 8).map(o => `<div class="tdR" data-dep="${esc(o.n)}">${logoHtml(o.s)}<div class="m"><b>${esc(symOf(o.s)[1])}</b> <span style="font-size:12px;color:${pfColor(o.n)}">${esc(o.n)}</span><small>${o.txt}</small></div></div>`).join("") : ""; })()}
       ${H("Makrodata dnes")}
       ${tdMacro === null ? '<p class="xnote">Načítám…</p>' : tdMacro === false ? '<p class="xnote">Makrodata se nepodařilo načíst.</p>' : md.length ? md.map(e => `<div class="tdR" style="cursor:default"><div class="m"><b>${flag[e.cc] || ""} ${esc(e.name)}</b><small>${new Date(e.t).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })} · čeká se ${mu(e, e.fc)} · minule ${mu(e, e.prev)}</small></div><div class="v"><b>${e.act != null ? mu(e, e.act) : ""}</b></div></div>`).join("") : '<p class="xnote">Dnes nevychází nic důležitého.</p>'}
       ${H("Výsledky a dividendy, 3 dny")}
@@ -2322,6 +2325,7 @@ function openToday(){
       ${al.length ? al.map(x => `<div class="tdR" data-go="${esc(x.a.sym)}">${logoHtml(x.a.sym)}<div class="m"><b>${esc(symOf(x.a.sym)[1])}</b><small>${x.z ? "box " + fmt(x.z[0]) + " – " + fmt(x.z[1]) : (x.a.dir === "above" ? "nad " : "pod ") + fmt(x.l)}${x.a.note ? " · " + esc(x.a.note) : ""}</small></div><div class="v"><b>${fmt(Math.abs(x.dist), 1)} %</b><small>${x.dist >= 0 ? "nad cenou" : "pod cenou"}</small></div></div>`).join("") : '<p class="xnote">Nemáš žádné čekající alerty.</p>'}
       <p class="xnote" style="margin-top:14px">Ceny amerických akcií jsou zpožděné asi o 15 minut.</p>`;
     b.querySelectorAll("[data-go]").forEach(x => x.onclick = () => { const dl = b.closest("dialog"); if (dl) dl.close(); select(x.dataset.go); });
+    b.querySelectorAll("[data-dep]").forEach(x => x.onclick = () => openDeposit(x.dataset.dep));
     b.querySelector("#tdAll").onchange = e => { tdAll = e.target.checked; re(); };
     const again = () => { if (b.isConnected){ const y = b.scrollTop; re(); b.scrollTop = y; } };
     if (tdMacro === null || Date.now() - macroC.at > 10 * 60e3){ if (!openToday.mb){ openToday.mb = true; macroLoad().then(x => tdMacro = x, () => tdMacro = false).finally(() => { openToday.mb = false; if (tdMacro) again(); else if (!openToday.failed){ openToday.failed = true; again(); } }); } }
@@ -2422,13 +2426,18 @@ function pushPayload(){
     out.push(o);
   }
   const mk = mktSet(), syms = [...new Set(mk.scope === "all" ? [...heldSyms(), ...allItems()] : heldSyms())].filter(s => US_EX.test(symOf(s)[0])).sort();
-  return { alerts: out, macro: store.get("pushMacro", { morning:true, result:true }), mkt: { ...mk, watch: syms.map(s => [s, symOf(s)[1]]) } };
+  // Weights for "whose stock it is" and for the size limits: only names, weights and today's price, never amounts
+  const pf = pfNames().map(n => { const x = pfWeights(n); return x ? { n, ...limOf(n), h: Object.keys(x.w).filter(s => US_EX.test(symOf(s)[0])).map(s => [s, +x.w[s].toFixed(3), quotes[s].close, (targets[n] || {})[s] || 0]) } : null; }).filter(Boolean);
+  return { alerts: out, macro: store.get("pushMacro", { morning:true, result:true }), mkt: { ...mk, watch: syms.map(s => [s, symOf(s)[1]]), pf } };
 }
 const mktSet = () => ({ moves:true, results:true, open:true, thr:5, scope:"held", ...store.get("pushMkt", {}) }); // big moves, results, pre-open summary
 // Compare without the state (dir/fired/hit) – that belongs to the server
-const pushSig = p => JSON.stringify([p.alerts.map(({ dir, fired, hit, ...x }) => x), p.macro, p.mkt]);
+// Weights move with every price – the server recalculates them itself, so only a changed position, target or limit is sent again
+const pushSig = p => JSON.stringify([p.alerts.map(({ dir, fired, hit, ...x }) => x), p.macro, { ...p.mkt, pf: pfNames().map(n => [n, limOf(n), targets[n] || 0, Object.entries(portfolios[n]).map(([s, h]) => [s, h.qty])]) }]);
+const pfReady = () => pfNames().every(n => !Object.keys(portfolios[n]).length || pfWeights(n)); let pfWait = 0;
 async function pushSend(force){
   if (!pushOn() || !syncReady) return;
+  if (!pfReady() && pfWait++ < 8) return; // wait for the prices; a stock without one must not block it forever
   const p = pushPayload(), sig = pushSig(p); if (!force && pushSent && pushSent.sig === sig) return;
   try { await pushApi("/push/alerts", p); pushSent = { sig, t: Date.now() }; store.set("pushSent", pushSent); pushErr = ""; }
   catch (e) { pushErr = pushErrTxt(e); }
@@ -2439,7 +2448,7 @@ async function pushPull(){
   if (!pushOn() || Date.now() - srv.tried < 50e3) return;
   srv.tried = Date.now();
   try {
-    const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, names: s.names, alerts: s.alerts }; pushErr = ""; if (s.devices) keyWorks();
+    const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, names: s.names, alerts: s.alerts, lim: !!s.lim }; pushErr = ""; if (s.devices) keyWorks();
     if (s.mkt === false && Date.now() - (pushPull.mk || 0) > 5 * 60e3){ pushPull.mk = Date.now(); pushSend(true); } // the Worker was just updated: give it the settings the old code did not keep
     let ch = false;
     for (const a of alerts){
@@ -2529,7 +2538,7 @@ async function pushBox(box, relist){
     <div class="xrow" style="margin:8px 0 4px">${sub ? '<button class="xbtn" id="pxTest">Poslat zkušební</button><button class="xbtn" id="pxOff">Vypnout tady</button>' : '<button class="primary" id="pxOn">Zapnout na tomto zařízení</button>'}</div>
     ${pushOn() ? `<label style="display:block;margin-top:6px"><input type="checkbox" id="pxM" ${m.morning ? "checked" : ""}> Ráno přehled, jaká makrodata dnes vyjdou</label>
     <label style="display:block;margin-top:4px"><input type="checkbox" id="pxR" ${m.result ? "checked" : ""}> Výsledek hned po zveřejnění (inflace, sazby, zaměstnanost…)</label>` : ""}
-    ${pushOn() && ver === 3 ? `<div style="margin-top:8px">🆕 Je tu lepší kód pro Worker (české a přesnější zprávy, seznam zařízení). <button class="xbtn" id="pxCopy">Kopírovat nový kód</button></div>` : ""}
+    ${pushOn() && (ver === 3 || ver === 4) ? `<div style="margin-top:8px">🆕 Je tu nový kód pro Worker: v oznámení bude, čí akcie to je, a server bude hlídat i velikost pozic. <button class="xbtn" id="pxCopy">Kopírovat nový kód</button></div>` : ""}
     ${pushOn() ? (ver >= 3 ? `<div class="heatH">Moje akcie (americké)</div>
     <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="moves" ${k.moves ? "checked" : ""}> Velký pohyb o <select data-mk="thr" style="padding:2px 4px;font-size:13px">${[3, 5, 7, 10].map(n => `<option ${n === +k.thr ? "selected" : ""}>${n}</option>`).join("")}</select> % a víc, i s důvodem</label>
     <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="results" ${k.results ? "checked" : ""}> Výsledky firem hned po zveřejnění</label>
@@ -2766,6 +2775,121 @@ function openEval(){
 }
 SYMI.two = '<rect x="3" y="4" width="6" height="12" rx="1.5"/><rect x="11" y="4" width="6" height="12" rx="1.5"/><path d="M5 8h2M13 11h2"/>'; SYMI.aim = '<circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3"/>';
 HOOKS.moreSheet.push(g => { chip(g, svgI(SYMI.two) + "<small>Vedle sebe</small>", false, () => { closeSheet(); openPfCompare(); }); chip(g, svgI(SYMI.aim) + "<small>Vs. S&P 500</small>", false, () => { closeSheet(); openEval(); }); });
+
+// =====================================================================
+// 29) TARGET WEIGHTS – splitting a deposit, limits of position size, who holds a stock
+// =====================================================================
+let targets = store.get("targets", {}), posLimit = store.get("posLimit", {}); // { portfolio: { symbol: % } }, { portfolio: { max, drift } } (0 = off)
+const limOf = n => ({ max:20, drift:5, ...(posLimit[n] || {}) });
+HOOKS.extraTickers.push(() => [...new Set(Object.values(targets).flatMap(t => Object.keys(t)))]);
+// Weight of every stock in one portfolio (% of the value of its stocks); null until every price is in
+function pfWeights(n){
+  const syms = Object.keys(portfolios[n] || {}).filter(s => portfolios[n][s].qty > 0), ps = syms.map(s => posOf(s, [n])); if (!ps.length || ps.some(p => !p || p.valueCZK == null)) return null;
+  const v = ps.reduce((a, p) => a + p.valueCZK, 0); return { v, w: Object.fromEntries(ps.map(p => [p.sym, p.valueCZK / v * 100])) };
+}
+const whoHolds = s => pfNames().map(n => { const x = pfWeights(n); return x && x.w[s] ? { n, w: x.w[s] } : null; }).filter(Boolean);
+// Stocks over their limit, or far from the target weight
+function limitHits(n){
+  const x = pfWeights(n), l = limOf(n), t = targets[n] || {}, out = []; if (!x) return out;
+  for (const s in x.w){ const w = x.w[s];
+    if (l.max > 0 && w >= l.max) out.push({ n, s, w, k:"m", lim:l.max });
+    if (l.drift > 0 && t[s] > 0 && Math.abs(w - t[s]) >= l.drift) out.push({ n, s, w, k:"d", lim:l.drift, t:t[s] }); }
+  return out.sort((a, b) => b.w - a.w);
+}
+const hitTxt = h => h.k === "m" ? `tvoří ${fmt(h.w, 1)} % (hranice ${fmt(h.lim, 0)} %)` : `má ${fmt(h.w, 1)} %, cíl je ${fmt(h.t, 1)} %`;
+// One line per stock, even when it is over the limit and off its target at once
+const hitRows = n => { const m = {}; limitHits(n).forEach(h => { if (m[h.s]) m[h.s].txt += `, cíl je ${fmt(h.t, 1)} %`; else m[h.s] = { ...h, txt: hitTxt(h) }; }); return Object.values(m); };
+// Without the server (notifications off, or its older code) the open app reports a crossed limit – once, until it comes back
+HOOKS.afterQuotes.push(() => {
+  if (!syncReady || (pushOn() && (!srv.tried || srv.lim))) return;
+  const told = store.get("limTold", {}), now = {}, news = [];
+  for (const n of pfNames()){ const x = pfWeights(n); if (!x){ Object.keys(told).forEach(k => { if (k.startsWith(n + "|")) now[k] = 1; }); continue; }
+    limitHits(n).forEach(h => { const k = n + "|" + h.s + h.k; now[k] = 1; if (!told[k]) news.push(h); });
+    Object.keys(told).forEach(k => { if (!k.startsWith(n + "|") || now[k]) return; const s = k.slice(n.length + 1, -1), l = limOf(n), w = x.w[s] || 0, t = (targets[n] || {})[s]; // hovering around the limit is one event
+      if (k.endsWith("m") ? l.max > 0 && w > l.max - 1 : l.drift > 0 && t > 0 && Math.abs(w - t) > l.drift - 1) now[k] = 1; }); }
+  if (JSON.stringify(now) !== JSON.stringify(told)) store.set("limTold", now);
+  if (news.length === 1) notify(`⚖️ ${symOf(news[0].s)[1]} · ${news[0].n}`, hitTxt(news[0]));
+  else if (news.length) notify(`⚖️ ${news.length} pozic mimo tvoje hranice`, news.slice(0, 6).map(h => `${symOf(h.s)[1]} · ${h.n}: ${hitTxt(h)}`).join("\n"));
+});
+// What to buy for `dep` CZK so the weights get closer to the targets. rows: [{ s, cur (CZK), px (CZK), t (%) }]
+function splitDeposit(rows, dep, whole){
+  const V = rows.reduce((a, r) => a + r.cur, 0), T = V + dep, need = rows.map(r => r.t > 0 && r.px > 0 ? Math.max(0, T * r.t / 100 - r.cur) : 0), sum = need.reduce((a, x) => a + x, 0), k = sum > dep ? dep / sum : 1;
+  const want = need.map(x => x * k), q = rows.map((r, i) => !want[i] ? 0 : whole ? Math.floor(want[i] / r.px + 1e-9) : Math.floor(want[i] / r.px * 1e4 + 1e-6) / 1e4);
+  let left = dep - rows.reduce((a, r, i) => a + q[i] * (r.px || 0), 0);
+  if (whole) for (;;){ let best = -1, bv = 0; rows.forEach((r, i) => { if (!want[i] || r.px > left) return; const miss = need[i] - q[i] * r.px; if (miss >= r.px / 2 && miss > bv){ bv = miss; best = i; } }); if (best < 0) break; q[best]++; left -= rows[best].px; }
+  const total = V + dep - left; return { q, left: Math.max(0, left), after: rows.map((r, i) => total ? (r.cur + q[i] * (r.px || 0)) / total * 100 : 0), V };
+}
+let depAmt = "";
+function openDeposit(pf){
+  let whole = store.get("depWhole", false), n = pf && portfolios[pf] ? pf : pfView !== "Vše" && portfolios[pfView] ? pfView : pfNames()[0];
+  modal("Rozdělit vklad", (b, re) => {
+    if (!n){ b.innerHTML = '<p class="xnote">Nejdřív přidej portfolio.</p>'; return; }
+    const t = targets[n] = targets[n] || {}, l = limOf(n), on = "border-color:var(--accent);color:var(--accent)";
+    const syms = [...new Set([...Object.keys(portfolios[n]).filter(s => portfolios[n][s].qty > 0), ...Object.keys(t)])];
+    const rows = syms.map(s => { const p = posOf(s, [n]), q = quotes[s], f = q && toCZK(q.currency || "USD"); return { s, cur: p && p.valueCZK || 0, px: q && q.close && f ? q.close * f : 0, wait: !(q && q.close && f) }; }).sort((a, c) => c.cur - a.cur || (t[c.s] || 0) - (t[a.s] || 0));
+    const V = rows.reduce((a, r) => a + r.cur, 0), others = pfNames().filter(m => m !== n && targets[m] && Object.values(targets[m]).some(x => x > 0));
+    b.innerHTML = `<div class="xrow">${pfNames().map(m => `<button class="xbtn" data-v="${esc(m)}" style="${m === n ? on : ""}">${esc(m)}</button>`).join("")}</div>
+      <div class="xrow" style="margin:10px 0">Vkládám <input id="dA" type="number" min="0" step="1000" inputmode="numeric" placeholder="20000" value="${esc(String(depAmt))}" style="width:130px"> Kč
+        <label style="font-size:13px"><input type="checkbox" id="dW" ${whole ? "checked" : ""}> jen celé kusy</label></div>
+      <div id="dMsg"></div>
+      <div class="cmpW"><table class="xt"><thead><tr><th>Akcie</th><th>Teď</th><th>Cíl %</th><th>Koupit</th><th>Za</th><th>Potom</th></tr></thead><tbody>
+      ${rows.map((r, i) => `<tr><td><b>${esc(symOf(r.s)[1])}</b></td><td>${V ? fmt(r.cur / V * 100, 1) + " %" : "–"}</td><td><input data-t="${i}" type="number" min="0" max="100" step="0.5" inputmode="decimal" value="${t[r.s] || ""}" placeholder="–" style="width:68px;text-align:right;padding:5px 7px;font-size:14px"></td><td data-q="${i}"></td><td data-c="${i}"></td><td data-a="${i}"></td></tr>`).join("")}</tbody></table></div>
+      <div class="xrow" style="margin:10px 0"><button class="xbtn" id="dNow">Cíle podle dnešních vah</button>${others.map(m => `<button class="xbtn" data-from="${esc(m)}">Převzít cíle z ${esc(m)}</button>`).join("")}<button class="xbtn" id="dCopy">Kopírovat nákupy</button></div>
+      <div class="xrow"><input id="dS" placeholder="Přidat akcii, např. MSFT" autocapitalize="characters" autocomplete="off" style="flex:1;min-width:0;max-width:260px"><button class="xbtn" id="dAdd">Přidat</button></div>
+      <div class="heatH">Hlídat velikost pozic · ${esc(n)}</div>
+      <p style="margin:4px 0;font-size:13.5px;line-height:2.3">Upozornit, když akcie dosáhne <input data-l="max" type="number" min="0" max="100" value="${l.max || ""}" placeholder="–" style="width:62px;padding:4px 6px;font-size:14px"> % portfolia<br>nebo se od cíle vzdálí o <input data-l="drift" type="number" min="0" max="100" value="${l.drift || ""}" placeholder="–" style="width:62px;padding:4px 6px;font-size:14px"> procentních bodů. <small style="color:var(--muted)">Prázdné = nehlídat.</small></p>
+      <div id="dHit"></div>
+      <p class="xnote">Je to jen výpočet podle cílů, které si nastavíš, ne doporučení. Nic se neprodává: vklad se rozdělí mezi akcie pod cílem podle toho, kolik jim chybí. Váhy jsou bez volné hotovosti, ceny ze zpožděných kurzů a bez poplatků.</p>`;
+    const msg = b.querySelector("#dMsg"); let last = null;
+    const calc = () => {
+      const dep = Math.max(0, +b.querySelector("#dA").value || 0), sum = rows.reduce((a, r) => a + (t[r.s] || 0), 0), m = [];
+      const bad = rows.filter(r => r.wait && (t[r.s] || (portfolios[n][r.s] || {}).qty > 0)), ok = sum > 0 && sum <= 100.05 && dep > 0 && !bad.length, x = last = ok ? splitDeposit(rows.map(r => ({ ...r, t: t[r.s] || 0 })), dep, whole) : null;
+      m.push(`Součet cílů <b style="color:${sum > 100.05 ? DN : sum > 99.9 ? UP : "inherit"}">${fmt(sum, 1)} %</b>${sum > 100.05 ? " – je to přes 100 %, uber." : sum > 0 && sum < 99.9 ? " – zbytek do 100 % zůstane bez nákupu." : ""}`);
+      if (bad.length) m.push(`Chybí cena: ${bad.map(r => esc(symOf(r.s)[1])).join(", ")}. Zkus to za chvíli.`); else if (!sum) m.push("Nastav cílové váhy, nebo začni těmi dnešními a uprav je."); else if (!dep) m.push("Zadej, kolik vkládáš.");
+      if (x) m.push(`Nakoupíš za <b>${czk(dep - x.left)}</b>${x.left >= 1 ? `, zbude ${czk(x.left)}` : ""}.`);
+      msg.innerHTML = `<p style="margin:0 0 8px;font-size:13.5px;line-height:1.6">${m.join("<br>")}</p>`;
+      rows.forEach((r, i) => { const q = x ? x.q[i] : 0, c = (k, h) => b.querySelector(`[data-${k}="${i}"]`).innerHTML = h;
+        c("q", q ? `<b class="up">${qtyFmt(q)} ks</b>` : "–"); c("c", q ? czk(q * r.px) : "–"); c("a", x ? fmt(x.after[i], 1) + " %" : "–"); });
+      const h = hitRows(n); b.querySelector("#dHit").innerHTML = h.length ? `<div class="why">${h.map(o => `<div style="margin:3px 0">⚖️ <b>${esc(symOf(o.s)[1])}</b> ${o.txt}</div>`).join("")}</div>` : "";
+    };
+    const saveT = () => { store.set("targets", targets); pushSoon(); };
+    calc();
+    b.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { n = x.dataset.v; re(); });
+    b.querySelector("#dA").oninput = e => { depAmt = e.target.value; calc(); };
+    b.querySelector("#dW").onchange = e => { whole = e.target.checked; store.set("depWhole", whole); calc(); };
+    b.querySelectorAll("[data-t]").forEach(x => { x.oninput = () => { const v = Math.max(0, +x.value || 0), s = rows[+x.dataset.t].s; if (v) t[s] = v; else delete t[s]; calc(); }; x.onchange = saveT; });
+    b.querySelectorAll("[data-l]").forEach(x => x.onchange = () => { posLimit[n] = { ...limOf(n), [x.dataset.l]: Math.max(0, +x.value || 0) }; store.set("posLimit", posLimit); pushSoon(); calc(); });
+    b.querySelector("#dNow").onclick = () => { if (!V) return; if (Object.keys(t).length && !confirm("Přepsat nastavené cíle dnešními vahami?")) return; const o = {}; let s = 0; rows.filter(r => r.cur).forEach(r => { o[r.s] = Math.round(r.cur / V * 1000) / 10; s += o[r.s]; }); const f = rows[0].s; o[f] = Math.round((o[f] + 100 - s) * 10) / 10; targets[n] = o; saveT(); re(); };
+    b.querySelectorAll("[data-from]").forEach(x => x.onclick = () => { if (Object.keys(t).length && !confirm(`Přepsat cíle v ${n}?`)) return; targets[n] = { ...targets[x.dataset.from] }; saveT(); re(); });
+    b.querySelector("#dCopy").onclick = async e => { if (!last || !last.q.some(q => q > 0)) return toast("Zatím není co kopírovat."); try { await navigator.clipboard.writeText(`${n} – vklad ${czk(+depAmt)}\n` + rows.map((r, i) => last.q[i] ? `${symOf(r.s)[1]}: ${qtyFmt(last.q[i])} ks (${czk(last.q[i] * r.px)})` : "").filter(Boolean).join("\n")); e.target.textContent = "✓ Zkopírováno"; } catch { toast("Kopírování se nepovedlo."); } };
+    const add = async () => { const v = b.querySelector("#dS").value.trim().toUpperCase(); if (!v) return; let s = null; try { s = (await resolveTickers([{ ticker: v, cur: "" }]))[v]; if (s && !quotes[s] && !(await scan([s], ["close"]))[s]) s = null; } catch {}
+      if (!s) return toast(`${v} jsem nenašel. Zkus to i s burzou, např. NASDAQ:MSFT.`, 4000); if (!t[s]) t[s] = 1; saveT(); if (!quotes[s]) await loadQuotes(); if (b.isConnected) re(); };
+    b.querySelector("#dAdd").onclick = add; b.querySelector("#dS").onkeydown = e => { if (e.key === "Enter"){ e.preventDefault(); add(); } };
+  }, true);
+}
+SYMI.dep = '<path d="M10 3v14M6.5 6.5h5a2 2 0 010 4h-3a2 2 0 000 4h5"/>';
+HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.dep) + "<small>Rozdělit vklad</small>", false, () => { closeSheet(); openDeposit(); }));
+
+// ---- Desktop bar: the main windows with a name, everything else in one menu ----
+css.textContent += `
+  @media (min-width:761px){ .btn.inMenu { display:none !important; } .btn.main .xlbl { display:inline !important; } }
+  @media (min-width:761px) and (max-width:1180px){ .btn.main .xlbl { display:none !important; } }
+  @media (max-width:760px){ #toolsBtn { display:none; } }
+  .pop.tools { display:grid; grid-template-columns:repeat(3, minmax(170px, auto)); gap:0 8px; padding:10px; }
+  .pop.tools button { display:flex; align-items:center; gap:9px; } .pop.tools svg { width:17px; height:17px; flex:none; opacity:.85; }
+`;
+(() => {
+  const byTitle = t => [...document.querySelectorAll("header.top .btn")].find(x => x.title.startsWith(t)), bar = $("shotBtn").parentNode, hide = [];
+  const main = ["Dnes", "Portfolio – zisk", "Cenové alerty", "Zprávy z trhů"].map(byTitle).filter(Boolean);
+  const go = t => { const x = byTitle(t); if (x) hide.push(x); return () => x && x.click(); };
+  const M = [["Portfolia", [["two", "Vedle sebe", () => openPfCompare()], ["dep", "Rozdělit vklad", () => openDeposit()], ["aim", "Obchody vs. S&P 500", () => openEval()], ["compare", "Výkonnost vs. SPY", go("Výkonnost")], ["alloc", "Složení", () => openAlloc(pfView)], ["risk", "Rizika", go("Rizika")]]],
+    ["Trh", [["cal", "Kalendář", go("Kalendář")], ["heat", "Heatmapa", go("Heatmapa")], ["scr", "Screener", go("Screener")]]],
+    ["Graf", [["compare", "Porovnat", go("Porovnat")], ["replay", "Replay", go("Přehrát")], ["layout", "Více grafů", () => popup($("toolsBtn"), p => [[1, "1 graf"], [2, "2 grafy"], [4, "4 grafy"]].forEach(([k, l]) => popBtn(p, (layout === k ? "✓ " : "") + l, () => { layout = k; store.set("layout", k); applyLayout(); })))], ["shot", "Uložit obrázek", go("Uložit obrázek")], ["full", "Celá obrazovka", go("Celá obrazovka")], ["keys", "Klávesové zkratky", go("Klávesové")]]]];
+  hide.push(layBtn); SYMI.shot = $("shotBtn").querySelector("svg").innerHTML; SYMI.full = $("fullBtn").querySelector("svg").innerHTML;
+  const tb = el("button", { className:"btn main", id:"toolsBtn", title:"Další nástroje" }, svgI(SYMI.heat) + '<span class="hide-m xlbl">Nástroje ▾</span>');
+  main.forEach(x => { x.classList.add("main"); bar.insertBefore(x, null); }); bar.appendChild(tb); bar.appendChild(syncBtn); hide.forEach(x => x.classList.add("inMenu"));
+  tb.onclick = () => { if ($("pop")) return closePop(); popup(tb, p => { p.classList.add("tools"); M.forEach(([h, items]) => { const c = el("div"); popLbl(c, h); items.forEach(([ic, l, f]) => { popBtn(c, l, f); c.lastChild.insertAdjacentHTML("afterbegin", svgI(SYMI[ic])); }); p.appendChild(c); }); }); };
+})();
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();

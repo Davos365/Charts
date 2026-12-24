@@ -50,7 +50,7 @@ const putJ = (env, k, v) => env.DATA.put(k, JSON.stringify(v));
 async function api(path, req, env, json) {
   if (path === "/macro") return json({ events: await macroEvents(Date.now() - 864e5, Date.now() + 14 * 864e5) });
   if (!env.DATA) return json({ error: "no-kv" }, 501); // the KV namespace is not bound yet
-  if (path === "/push/info") return json({ v: 4, vapid: (await vapidKeys(env)).pub });
+  if (path === "/push/info") return json({ v: 5, vapid: (await vapidKeys(env)).pub });
 
   // The key is made by the app and synced only between your devices. The first device that registers sets it.
   const key = req.headers.get("X-Key") || "";
@@ -58,7 +58,7 @@ async function api(path, req, env, json) {
   const hash = b64(new Uint8Array(await crypto.subtle.digest("SHA-256", utf(key)))), known = await env.DATA.get("auth");
   if (known && known !== hash) return json({ error: "key" }, 401);
 
-  if (path === "/push/state") { const cfg = await getJ(env, "cfg", { alerts: [] }), subs = await getJ(env, "subs", []); return json({ ...(await getJ(env, "state", { a: {} })), devices: subs.length, names: subs.map(s => s.name), alerts: cfg.alerts.length, mkt: !!cfg.mkt }); }
+  if (path === "/push/state") { const cfg = await getJ(env, "cfg", { alerts: [] }), subs = await getJ(env, "subs", []); return json({ ...(await getJ(env, "state", { a: {} })), devices: subs.length, names: subs.map(s => s.name), alerts: cfg.alerts.length, mkt: !!cfg.mkt, lim: !!(cfg.mkt && cfg.mkt.pf) }); }
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const text = await req.text(); if (text.length > 200000) return json({ error: "size" }, 413);
   const body = JSON.parse(text || "{}");
@@ -239,7 +239,7 @@ async function whyMove(sym, desc, v) {
   } catch { return {}; }
 }
 async function checkMarket(env, set, now) {
-  const watch = (set.watch || []).filter(x => US.test(x[0])).slice(0, 200); if (!watch.length || !(set.moves || set.results || set.open)) return [];
+  const watch = (set.watch || []).filter(x => US.test(x[0])).slice(0, 200); if (!watch.length || !(set.moves || set.results || set.open || (set.pf || []).some(x => x.max > 0 || x.drift > 0))) return [];
   const ny = nyTime(now), p = prague(now);
   if (p.min >= 23 * 60 || p.min < 7 * 60) return []; // quiet night; results from the evening come at 7:00
   const session = ny.work && ny.min >= 420 && ny.min < 1200; // 7:00–20:00 New York
@@ -248,6 +248,22 @@ async function checkMarket(env, set, now) {
   const names = Object.fromEntries(watch), rows = (await r.json()).data.map(x => ({ sym: x.s, name: names[x.s], ...Object.fromEntries(MCOLS.map((c, i) => [c, x.d[i]])) }));
   const saved = await getJ(env, "mkt", { mv: {}, fp: {}, open: "" }), before = JSON.stringify(saved), st = { mv: {}, fp: {}, open: saved.open }, out = [];
   for (const w of watch) { if (saved.fp[w[0]]) st.fp[w[0]] = saved.fp[w[0]]; const m = saved.mv[w[0]]; if (m && m.d.startsWith(ny.day)) st.mv[w[0]] = m; }
+  // Portfolios: the app sends weights with the price they were counted at; here they are moved to the current price
+  const px = Object.fromEntries(rows.map(q => [q.sym, q.close])), pfs = (set.pf || []).slice(0, 10).map(x => {
+    const h = (x.h || []).map(([s, w, p0, t]) => ({ s, t, w: w * (px[s] > 0 && p0 > 0 ? px[s] / p0 : 1) })), rest = Math.max(0, 100 - (x.h || []).reduce((a, y) => a + y[1], 0)), sum = rest + h.reduce((a, y) => a + y.w, 0);
+    return { n: x.n, max: +x.max || 0, drift: +x.drift || 0, h: h.map(y => ({ ...y, w: sum ? y.w / sum * 100 : 0 })) }; });
+  const whose = s => pfs.map(x => { const y = x.h.find(z => z.s === s); return y ? `${x.n} ${Math.round(y.w)} %` : ""; }).filter(Boolean).join(" · "), n1 = v => v.toFixed(1).replace(".", ",").replace(",0", "");
+  st.lim = saved.lim || {};
+  if (session && ny.min >= 588 && ny.min < 975) { // position over the limit or far from its target: once, until it comes back by a point
+    const lim = {}, hit = [];
+    for (const x of pfs) for (const y of x.h) for (const [k, on, v, l] of [["m", x.max > 0, y.w, x.max], ["d", x.drift > 0 && y.t > 0, Math.abs(y.w - y.t), x.drift]]) {
+      const id = `${x.n}|${y.s}${k}`; if (!on || v < l - (st.lim[id] ? 1 : 0)) continue;
+      lim[id] = 1; if (!st.lim[id]) hit.push({ sym: y.s, t: `${names[y.s] || y.s.split(":")[1]} · ${x.n}`, b: k === "m" ? `tvoří ${n1(y.w)} % portfolia (tvoje hranice ${n1(l)} %)` : `má ${n1(y.w)} %, cíl je ${n1(y.t)} %` });
+    }
+    st.lim = lim;
+    if (hit.length === 1) out.push({ title: "⚖️ " + hit[0].t, body: hit[0].b[0].toUpperCase() + hit[0].b.slice(1), tag: "lim", go: "today" });
+    else if (hit.length) out.push({ title: `⚖️ ${hit.length} pozic mimo tvoje hranice`, body: hit.slice(0, 8).map(h => `${h.t}: ${h.b}`).join("\n"), tag: "lim", go: "today" });
+  }
   const thr = Math.max(1, +set.thr || 5), moved = [];
   for (const q of rows) {
     const s = String(q.current_session || ""), pre = /^pre/.test(s), post = /^post/.test(s), mkt = s === "market";
@@ -259,7 +275,7 @@ async function checkMarket(env, set, now) {
       if (set.results && old && fp > old && q.earnings_per_share_fq != null && now / 1000 - q.earnings_release_date < 4 * 86400) {
         const e = q.earnings_per_share_fq, ef = q.earnings_per_share_forecast_fq, rv = q.revenue_fq, rf = q.revenue_forecast_fq, n2 = v => v.toFixed(2).replace(".", ",");
         out.push({ title: `📊 ${q.name}: výsledky ${ef == null ? "jsou venku" : e >= ef ? "překonaly odhad" : "zaostaly za odhadem"}`, tag: "res" + q.sym, sym: q.sym,
-          body: `Zisk na akcii ${n2(e)}${versus(e, ef)}${ef != null && e !== ef ? n2(ef) : ""}` + (rv ? `\nTržby ${bil(rv)}${versus(rv, rf)}${rf ? bil(rf) : ""}` : "") + (ext ? `\nAkcie ${post ? "po zavření" : "před otevřením"} ${sgn(ext)}` : "") });
+          body: (whose(q.sym) ? whose(q.sym) + "\n" : "") + `Zisk na akcii ${n2(e)}${versus(e, ef)}${ef != null && e !== ef ? n2(ef) : ""}` + (rv ? `\nTržby ${bil(rv)}${versus(rv, rf)}${rf ? bil(rf) : ""}` : "") + (ext ? `\nAkcie ${post ? "po zavření" : "před otevřením"} ${sgn(ext)}` : "") });
       }
     }
     // Big move: once when it crosses the limit, again at each further multiple (5 %, 10 %, 15 %…). Prices are 15 min late,
@@ -274,7 +290,7 @@ async function checkMarket(env, set, now) {
   moved.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
   const why = await Promise.all(moved.slice(0, 4).map(q => whyMove(q.sym, q.description, q.v))), txt = i => why[i] ? why[i].cs || why[i].en || "" : "", en = why.map(w => w.en).filter(Boolean); // English ones get translated on the device
   if (moved.length > 3) out.push({ title: `⚡ ${moved.length} tvých akcií se výrazně hýbe`, body: moved.slice(0, 8).map((q, i) => `${q.name} ${sgn(q.v)}${txt(i) && i < 2 ? " – " + txt(i) : ""}`).join("\n"), tag: "moves", en });
-  else moved.forEach((q, i) => out.push({ title: `${q.v > 0 ? "🚀" : "🔻"} ${q.name} ${sgn(q.v)}${q.when}`, body: txt(i) || "Bez čerstvé zprávy o firmě, může jít o pohyb trhu nebo sektoru.", tag: "mv" + q.sym, sym: q.sym, en: en.filter(t => t === txt(i)) }));
+  else moved.forEach((q, i) => out.push({ title: `${q.v > 0 ? "🚀" : "🔻"} ${q.name} ${sgn(q.v)}${q.when}`, body: (whose(q.sym) ? whose(q.sym) + "\n" : "") + (txt(i) || "Bez čerstvé zprávy o firmě, může jít o pohyb trhu nebo sektoru."), tag: "mv" + q.sym, sym: q.sym, en: en.filter(t => t === txt(i)) }));
   // Summary half an hour before the open; on a holiday no stock is in the pre-market session
   if (set.open && session && ny.min >= 540 && ny.min < 568 && st.open !== ny.day && rows.some(q => /^pre/.test(q.current_session || ""))) {
     st.open = ny.day;
