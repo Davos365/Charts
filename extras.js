@@ -755,7 +755,7 @@ async function askNotify(){
 }
 function beep(){ try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain(); o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.value = 0.08; o.start(); setTimeout(() => { o.frequency.value = 1175; }, 160); setTimeout(() => { o.stop(); c.close(); }, 380); } catch {} }
 async function notify(title, body){
-  toast(`🔔 <b>${esc(title)}</b><br>${esc(body)}`, 20000); beep();
+  toast(`🔔 <b>${esc(title)}</b><br>${esc(body).replace(/\n/g, "<br>")}`, 20000); beep();
   if ("Notification" in window && Notification.permission === "granted"){
     try { const reg = await navigator.serviceWorker.getRegistration(); if (reg && reg.showNotification) await reg.showNotification(title, { body, icon:"icons/icon-192.png", tag:title + body }); else new Notification(title, { body, icon:"icons/icon-192.png" }); } catch {}
   }
@@ -2890,6 +2890,36 @@ css.textContent += `
   main.forEach(x => { x.classList.add("main"); bar.insertBefore(x, null); }); bar.appendChild(tb); bar.appendChild(syncBtn); hide.forEach(x => x.classList.add("inMenu"));
   tb.onclick = () => { if ($("pop")) return closePop(); popup(tb, p => { p.classList.add("tools"); M.forEach(([h, items]) => { const c = el("div"); popLbl(c, h); items.forEach(([ic, l, f]) => { popBtn(c, l, f); c.lastChild.insertAdjacentHTML("afterbegin", svgI(SYMI[ic])); }); p.appendChild(c); }); }); };
 })();
+
+// ---- Glass look, last so nothing above overrides it ----
+css.textContent += `
+  .xbtn, .avail button { background:linear-gradient(180deg, #ffffff17, #ffffff08); border:1px solid #ffffff21; border-radius:11px; box-shadow:inset 0 1px 0 #ffffff1f, 0 2px 8px #0003; transition:background .15s, border-color .15s, box-shadow .15s, transform .1s; }
+  .xbtn:hover, .avail button:hover { background:linear-gradient(180deg, #ffffff24, #ffffff0f); border-color:#5cc8ff8c; box-shadow:inset 0 1px 0 #ffffff33, 0 0 16px #3d7bfd4d; }
+  .xbtn:active { transform:scale(.97); }
+  .xbtn[style*="--accent"] { color:#fff !important; border-color:#6cb6ff99 !important; background:linear-gradient(180deg, #4a8cff70, #6a5cff40); box-shadow:inset 0 1px 0 #ffffff47, 0 0 16px #3d7bfd59; }
+  .xbtn.danger:hover { border-color:#ef535099; box-shadow:inset 0 1px 0 #ffffff26, 0 0 14px #ef535040; }
+  .primary { transition:filter .15s, box-shadow .15s; } .primary:hover { filter:brightness(1.12); box-shadow:0 4px 22px #3d7bfd80; }
+  .why, .xpos { background:linear-gradient(180deg, #ffffff0f, #ffffff06); border-color:#ffffff1c; border-radius:12px; box-shadow:inset 0 1px 0 #ffffff14; }
+  .xsum > div { background:linear-gradient(180deg, #ffffff14, #ffffff06); border-color:#ffffff1f; border-radius:13px; box-shadow:inset 0 1px 0 #ffffff21, 0 4px 14px #0003; }
+  .toast { background:linear-gradient(180deg, #ffffff14, #ffffff05), #141a2bbf; border:1px solid #ffffff2b; border-radius:16px; box-shadow:0 14px 36px #000a, inset 0 1px 0 #ffffff33, inset 3px 0 0 #5cc8ff; -webkit-backdrop-filter:blur(20px) saturate(180%); backdrop-filter:blur(20px) saturate(180%); }
+  .toast b { color:#fff; }
+  input[type=checkbox] { appearance:none; -webkit-appearance:none; width:18px; height:18px; margin:0 5px 0 0; padding:0; flex:none; vertical-align:middle; position:relative; top:-1px; border:1px solid #ffffff3d; border-radius:6px; background:linear-gradient(180deg, #ffffff17, #ffffff08); box-shadow:inset 0 1px 0 #ffffff1f; cursor:pointer; }
+  input[type=checkbox]:checked { background:var(--neon); border-color:#8fd0ff99; box-shadow:0 0 12px #3d7bfd66, inset 0 1px 0 #ffffff59; }
+  input[type=checkbox]:checked::after { content:""; position:absolute; left:5px; top:1px; width:6px; height:10px; border:solid #fff; border-width:0 2px 2px 0; transform:rotate(45deg); }
+  input[type=checkbox]:focus-visible, .xbtn:focus-visible, .btn:focus-visible { outline:2px solid #6cc8ff; outline-offset:2px; }
+  input[type=date], input[type=time] { color-scheme:dark; }
+  .cmpW .xt th:first-child, .cmpW .xt td:first-child { background:linear-gradient(90deg, #0f1527 82%, #0f152700); }
+  @media (max-width:760px){
+    .xt th:first-child, .xt td:first-child, .cmpW .xt th:first-child, .cmpW .xt td:first-child { background:linear-gradient(90deg, #0a0d16 82%, #0a0d1600); }
+    aside, dialog[open] { background:radial-gradient(130% 42% at 0% 0%, #2456c766, transparent 70%), radial-gradient(100% 38% at 100% 6%, #6a35c452, transparent 70%), radial-gradient(120% 40% at 50% 100%, #0c5f8a2e, transparent 70%), #080a10; }
+  }
+  @media (min-width:761px){
+    dialog { background:linear-gradient(160deg, #ffffff12, transparent 30%), radial-gradient(70% 55% at 0% 0%, #2f6bff40, transparent 70%), radial-gradient(60% 50% at 100% 0%, #7a3fe03d, transparent 70%), #0d1220c9; border-color:transparent; -webkit-backdrop-filter:blur(34px) saturate(180%); backdrop-filter:blur(34px) saturate(180%); }
+    dialog[open]::before { content:""; position:absolute; inset:0; border-radius:inherit; padding:1px; background:linear-gradient(135deg, #6cd6ffb3, #ffffff2b 28%, #ffffff17 65%, #a67bffa6); -webkit-mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); mask:linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); pointer-events:none; z-index:3; }
+    dialog::backdrop { background:#04060b73; }
+  }
+  @media (prefers-reduced-transparency: reduce){ .toast, dialog { background:#121724; } }
+`;
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();
