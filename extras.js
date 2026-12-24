@@ -204,72 +204,143 @@ async function resolveTickers(rows){
   }
   return res;
 }
+const pfNameOf = f => String(f).replace(/\.xlsx?$/i, "").split(" - ").pop().trim() || String(f);
 async function importFiles(files){
-  const XLSX = await loadXlsx();
-  const report = [];
+  const XLSX = await loadXlsx(), report = [];
   for (const f of files){
     const wb = XLSX.read(await f.arrayBuffer(), { type:"array", sheets:["Portfolio", "Portfolio History", "Teze", "Transakce"] });
-    if (wb.Sheets["Teze"]) { try { report.push(`${f.name}: ${await importTeze(wb.Sheets["Teze"], XLSX)}`); } catch (e) { report.push(`${f.name}: teze se nepodařilo načíst (${e.message || e})`); } }
-    const ws = wb.Sheets["Portfolio"]; if (!ws){ if (!wb.Sheets["Teze"]) report.push(`${f.name}: chybí list „Portfolio“`); continue; }
-    const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
-    const hi = rows.findIndex(r => r && r.some(c => String(c).trim().toUpperCase() === "TICKER") && r.some(c => String(c).trim().toUpperCase() === "SHARES"));
-    if (hi < 0){ report.push(`${f.name}: nenašel jsem tabulku s pozicemi`); continue; }
-    const H = rows[hi].map(c => String(c || "").trim().toUpperCase()), col = n => H.indexOf(n);
-    const cT = col("TICKER"), cS = col("SHARES"), cA = col("AVE COST"), cL = col("LAST PRICE"), cC = col("TRANSACTING CURRENCY"), cSt = col("STATUS");
-    const pos = [];
-    for (let i = hi + 1; i < rows.length; i++){ const r = rows[i]; if (!r || !r[cT]) continue;
-      const qty = +r[cS], cost = +r[cA]; if (!(qty > 0) || !(cost > 0)) continue;
-      if (cSt >= 0 && r[cSt] && !/active/i.test(String(r[cSt]))) continue;
-      pos.push({ ticker: String(r[cT]), qty, cost, last: +r[cL], cur: cC >= 0 && r[cC] ? String(r[cC]).trim().toUpperCase() : "" }); }
-    const map = await resolveTickers(pos);
-    const syms = [...new Set(Object.values(map).filter(Boolean))];
-    const qs = syms.length ? await scan(syms, ["close","currency"]) : {};
-    // Stocktracker shows values either in the stock's currency or in the base currency (CZK): compare its last price with the market price
-    const name = f.name.replace(/\.xlsx?$/i, "").split(" - ").pop().trim() || f.name;
-    const pf = {}, missing = [];
-    for (const p of pos){ const s = map[p.ticker]; if (!s){ missing.push(p.ticker); continue; }
-      const mq = qs[s]; const ratio = mq && mq.close ? p.last / mq.close : 1;
-      const costCur = ratio > 3 ? "CZK" : "";
-      const prev = pf[s]; if (prev){ const tq = prev.qty + p.qty; prev.cost = (prev.cost * prev.qty + p.cost * p.qty) / tq; prev.qty = tq; } else pf[s] = { qty: p.qty, cost: p.cost, costCur }; }
-    portfolios[name] = pf;
-    pfMeta[name] = { base: Object.values(pf).some(h => h.costCur === "CZK") ? "CZK" : "USD" };
-    // Every purchase and sale (sheet "Transakce") → small dots in the chart
-    if (wb.Sheets["Transakce"]) { try { const n = await importTrades(name, wb.Sheets["Transakce"], XLSX); if (n) report.push(`<b>${esc(name)}</b>: ${n} obchodů do grafu`); } catch (e) { report.push(`${esc(name)}: obchody se nepodařilo načíst (${esc(e.message || String(e))})`); } }
-    // Daily history (Date, Cumulative Cost, Market Value) → performance chart
-    const hs = wb.Sheets["Portfolio History"];
-    if (hs){
-      const hr = XLSX.utils.sheet_to_json(hs, { header:1, raw:true, defval:null });
-      const hh = hr.findIndex(r => r && r.some(c => /^date$/i.test(String(c).trim())) && r.some(c => /market value/i.test(String(c))));
-      if (hh >= 0){
-        const HH = hr[hh].map(c => String(c || "").trim().toLowerCase());
-        const cD = HH.indexOf("date"), cCo = HH.findIndex(c => c.includes("cost")), cMv = HH.findIndex(c => c.includes("market value")), cTp = HH.findIndex(c => c.includes("total p/l"));
-        const byDay = {};
-        for (let i = hh + 1; i < hr.length; i++){ const r = hr[i]; if (!r || typeof r[cD] !== "number") continue;
-          const mv = +r[cMv], co = +r[cCo]; if (!(mv > 0) || !(co > 0)) continue;
-          // v = invested + total P/L (realised gains and dividends stay in, so selling with profit isn't a "loss")
-          const tp = cTp >= 0 && isFinite(+r[cTp]) ? +r[cTp] : mv - co;
-          byDay[new Date(Math.round((r[cD] - 25569) * 864e5)).toISOString().slice(0, 10)] = { cost: co, mv, v: co + tp }; }
-        pfHist[name] = Object.keys(byDay).sort().map(d => ({ d, ...byDay[d] }));
-        // Which currency is the history in? Compare its last value with today's value of the positions (mostly USD)
-        const lastH = pfHist[name][pfHist[name].length - 1];
-        const valNative = Object.entries(pf).reduce((a, [s, h]) => a + h.qty * ((qs[s] || {}).close || 0), 0);
-        if (lastH && valNative > 0) pfMeta[name].base = lastH.mv / valNative > 3 ? "CZK" : "USD";
-      }
-    }
-    store.set("pfMeta", pfMeta); store.set("pfHist", pfHist);
-    // make sure every held stock is in the lists
-    const port = sections.find(s => /portfolio/i.test(s.name)) || sections[0];
-    Object.keys(pf).forEach(s => { if (!allItems().includes(s)) port.items.push(s); });
-    report.push(`<b>${esc(name)}</b>: ${Object.keys(pf).length} pozic${missing.length ? ` · nenalezeno: ${esc(missing.join(", "))}` : ""}`);
+    report.push(...await importBook(pfNameOf(f.name), n => wb.Sheets[n] ? XLSX.utils.sheet_to_json(wb.Sheets[n], { header:1, raw:true, defval:null }) : null, false));
   }
   save(); savePf(); renderList(); loadQuotes();
   return report;
 }
+// One Stocktracker spreadsheet (from a file, or read automatically). get(sheet) → rows or null
+async function importBook(name, get, auto){
+  const report = [], tzRows = get("Teze");
+  if (tzRows){ try { report.push(`${esc(name)}: ${await importTeze(tzRows)}`); } catch (e) { report.push(`${esc(name)}: teze se nepodařilo načíst (${esc(e.message || String(e))})`); } }
+  const rows = get("Portfolio"); if (!rows){ if (!tzRows) report.push(`${esc(name)}: chybí list „Portfolio“`); return report; }
+  const hi = rows.findIndex(r => r && r.some(c => String(c).trim().toUpperCase() === "TICKER") && r.some(c => String(c).trim().toUpperCase() === "SHARES"));
+  if (hi < 0){ report.push(`${esc(name)}: nenašel jsem tabulku s pozicemi`); return report; }
+  const H = rows[hi].map(c => String(c || "").trim().toUpperCase()), col = n => H.indexOf(n);
+  const cT = col("TICKER"), cS = col("SHARES"), cA = col("AVE COST"), cL = col("LAST PRICE"), cC = col("TRANSACTING CURRENCY"), cSt = col("STATUS");
+  const pos = [], old = portfolios[name] || {};
+  for (let i = hi + 1; i < rows.length; i++){ const r = rows[i]; if (!r || !r[cT]) continue;
+    if (cSt >= 0 && r[cSt] && !/active/i.test(String(r[cSt])) && !/^#/.test(String(r[cSt]))) continue;
+    if (auto && [r[cT], r[cS], r[cA]].some(c => /^(#|loading)/i.test(String(c)))) throw new Error("tabulka se právě přepočítává"); // never lose a position because of a formula error
+    const qty = +r[cS], cost = +r[cA]; if (!(qty > 0) || !(cost > 0)) continue;
+    pos.push({ ticker: String(r[cT]), qty, cost, last: +r[cL], cur: cC >= 0 && r[cC] ? String(r[cC]).trim().toUpperCase() : "" }); }
+  if (auto && !pos.length && Object.keys(old).length) throw new Error("v tabulce teď nejsou žádné pozice");
+  const map = await resolveTickers(pos);
+  const syms = [...new Set(Object.values(map).filter(Boolean))];
+  const qs = syms.length ? await scan(syms, ["close","currency"]) : {};
+  // Stocktracker shows values either in the stock's currency or in the base currency (CZK): compare its last price with the market price
+  const pf = {}, missing = [];
+  for (const p of pos){ const s = map[p.ticker]; if (!s){ missing.push(p.ticker); continue; }
+    const mq = qs[s], known = mq && mq.close && p.last > 0;
+    const costCur = known ? (p.last / mq.close > 3 && mq.currency !== "CZK" ? "CZK" : "") : old[s] ? old[s].costCur || "" : pfBase(name) === "CZK" && old && Object.keys(old).length ? "CZK" : "";
+    const prev = pf[s]; if (prev){ const tq = prev.qty + p.qty; prev.cost = (prev.cost * prev.qty + p.cost * p.qty) / tq; prev.qty = tq; } else pf[s] = { qty: p.qty, cost: p.cost, costCur }; }
+  if (auto && missing.length && missing.length === pos.length) throw new Error("burza neodpovídá");
+  portfolios[name] = pf;
+  const om = pfMeta[name] || {}, base0 = Object.values(pf).some(h => h.costCur === "CZK") ? "CZK" : "USD";
+  pfMeta[name] = auto ? { ...om, base: om.base || base0 } : { ...(om.start ? { start: om.start } : {}), base: base0 };
+  // Every purchase and sale → small dots in the chart
+  const tr = get("Transakce");
+  if (tr) { try { const n = await importTrades(name, tr); if (n) report.push(`<b>${esc(name)}</b>: ${n} obchodů do grafu`); } catch (e) { report.push(`${esc(name)}: obchody se nepodařilo načíst (${esc(e.message || String(e))})`); } }
+  // Daily history (Date, Cumulative Cost, Market Value) → performance chart
+  const hr = get("Portfolio History");
+  if (hr){
+    const hh = hr.findIndex(r => r && r.some(c => /^date$/i.test(String(c).trim())) && r.some(c => /market value/i.test(String(c))));
+    if (hh >= 0){
+      const HH = hr[hh].map(c => String(c || "").trim().toLowerCase());
+      const cD = HH.indexOf("date"), cCo = HH.findIndex(c => c.includes("cost")), cMv = HH.findIndex(c => c.includes("market value")), cTp = HH.findIndex(c => c.includes("total p/l"));
+      const byDay = {};
+      for (let i = hh + 1; i < hr.length; i++){ const r = hr[i]; if (!r || typeof r[cD] !== "number") continue;
+        const mv = +r[cMv], co = +r[cCo]; if (!(mv > 0) || !(co > 0)) continue;
+        // v = invested + total P/L (realised gains and dividends stay in, so selling with profit isn't a "loss")
+        const tp = cTp >= 0 && isFinite(+r[cTp]) ? +r[cTp] : mv - co;
+        byDay[new Date(Math.round((r[cD] - 25569) * 864e5)).toISOString().slice(0, 10)] = { cost: co, mv, v: co + tp }; }
+      const days = Object.keys(byDay).sort(), end = days[days.length - 1];
+      if (days.length || !auto) pfHist[name] = [...days.map(d => ({ d, ...byDay[d] })), ...(auto ? (pfHist[name] || []).filter(x => x.live && x.d > end) : [])]; // days recorded by the app after the sheet's last one stay
+      // Which currency is the history in? Compare its last value with today's value of the positions (mostly USD)
+      const lastH = byDay[end], valNative = Object.entries(pf).reduce((a, [s, h]) => a + h.qty * ((qs[s] || {}).close || 0), 0);
+      if (lastH && valNative > 0) pfMeta[name].base = lastH.mv / valNative > 3 ? "CZK" : "USD";
+    }
+  }
+  store.set("pfMeta", pfMeta); store.set("pfHist", pfHist);
+  // Newly bought stocks go to the lists; one you removed from the lists yourself does not come back
+  const port = sections.find(s => /portfolio/i.test(s.name)) || sections[0];
+  Object.keys(pf).forEach(s => { if (!old[s] && !allItems().includes(s)) port.items.push(s); });
+  report.push(`<b>${esc(name)}</b>: ${Object.keys(pf).length} pozic${missing.length ? ` · nenalezeno: ${esc(missing.join(", "))}` : ""}`);
+  return report;
+}
+
+// ---- Automatic reading from Google Sheets through a small script in each spreadsheet (stocktracker-script.js) ----
+let stSrc = store.get("stSrc", {}), stState = store.get("stState", {}), stBusy = null; // { portfolio: address }, { portfolio: { at, err } }
+const ST_URL = /^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+|macros)\/s\/[\w-]+\/exec$/;
+const stKeyGet = () => { let k = store.get("stKey", ""); if (!k){ k = [...crypto.getRandomValues(new Uint8Array(24))].map(x => x.toString(16).padStart(2, "0")).join(""); store.set("stKey", k); } return k; };
+async function stFetch(url){
+  let r; try { r = await fetch(url, { method:"POST", body: JSON.stringify({ key: stKeyGet() }), signal: AbortSignal.timeout ? AbortSignal.timeout(60000) : undefined }); } // plain text body = no preflight
+  catch { throw new Error("tabulka neodpovídá – zkontroluj, že při nasazení je „Kdo má přístup: Kdokoli“"); }
+  let j; try { j = await r.json(); } catch { throw new Error("tabulka nevrátila data – zkontroluj „Kdo má přístup: Kdokoli“"); }
+  if (j.error === "key") throw new Error("skript má jiný klíč – zkopíruj ho odsud znovu");
+  if (!j.sheets) throw new Error("tabulka nevrátila data"); return j;
+}
+async function stImport(name, j){
+  const seen = JSON.stringify([sections, portfolios[name]]);
+  const rep = await importBook(name, n => j.sheets[n] || null, true);
+  if (JSON.stringify([sections, portfolios[name]]) !== seen){ save(); savePf(); renderList(); loadQuotes(); }
+  stState[name] = { at: Date.now() }; store.set("stState", stState); return rep;
+}
+function stRun(force){ // one run at a time
+  if (stBusy) return stBusy;
+  const names = Object.keys(stSrc).filter(n => force || Date.now() - Math.max((stState[n] || {}).at || 0, (stState[n] || {}).tried || 0) > 30 * 60e3);
+  if (!names.length || !syncReady || frozen) return Promise.resolve();
+  return stBusy = (async () => {
+    const got = await Promise.all(names.map(n => stFetch(stSrc[n]).then(j => ({ n, j }), e => ({ n, e }))));
+    for (const { n, j, e } of got){
+      if (frozen) return;
+      try { if (e) throw e; await stImport(n, j); } catch (x) { stState[n] = { ...(stState[n] || {}), err: x.message || String(x), tried: Date.now() }; store.set("stState", stState); }
+    }
+  })().finally(() => { stBusy = null; });
+}
+setInterval(() => { if (!document.hidden) stRun(); }, 60e3); setTimeout(() => stRun(), 6000);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) setTimeout(() => stRun(), 5000); });
+const stWhen = n => { const s = stState[n] || {}; return s.err ? `<span style="color:${DN}">⚠️ ${esc(s.err)}</span>` : s.at ? "✅ načteno " + new Date(s.at).toLocaleString("cs-CZ", { day:"numeric", month:"numeric", hour:"numeric", minute:"2-digit" }) : "čeká na načtení"; };
+function openStock(done){
+  modal("Automatické načítání ze Stocktrackeru", (b, re) => {
+    const have = Object.keys(stSrc);
+    b.innerHTML = `${have.length ? `<table class="xt"><tbody>${have.map(n => `<tr><td><b style="color:${pfColor(n)}">${esc(n)}</b></td><td style="white-space:normal;text-align:left;font-size:12.5px">${stWhen(n)}</td><td><button class="xbtn danger" data-off="${esc(n)}">Odpojit</button></td></tr>`).join("")}</tbody></table>
+        <div class="xrow" style="margin:10px 0"><button class="primary" id="stNow">Načíst teď</button><span class="xnote">Jinak samo po otevření aplikace a pak každých 30 minut.</span></div>` : `<p style="margin-top:0">Zapíšeš obchod do Stocktrackeru a v Charts se pozice i tečka v grafu objeví samy. Každou tabulku stačí připojit jednou.</p>`}
+      <div class="heatH">Připojit ${have.length ? "další " : ""}tabulku (na počítači)</div>
+      <ol style="margin:6px 0 10px;padding-left:20px;line-height:1.65;font-size:13.5px">
+        <li><button class="xbtn" id="stCopy">Kopírovat skript</button> <small style="color:var(--muted)">pro všechny tabulky stejný</small></li>
+        <li>V tabulce Stocktracker otevři <b>Rozšíření → Apps Script</b>, smaž, co tam je, vlož skript a ulož (<b>Ctrl+S</b>).</li>
+        <li>Vpravo nahoře <b>Nasadit → Nové nasazení</b>. U ozubeného kola vyber <b>Webová aplikace</b>.</li>
+        <li>Spustit jako: <b>Já</b>. Kdo má přístup: <b>Kdokoli</b>. Pak <b>Nasadit</b> a povol přístup k tabulce.</li>
+        <li>Zkopíruj adresu webové aplikace (končí na <b>/exec</b>) a vlož ji sem:</li></ol>
+      <div class="xrow"><input id="stUrl" placeholder="https://script.google.com/macros/s/…/exec" style="flex:1;min-width:0" autocomplete="off"><button class="primary" id="stAdd">Připojit</button></div>
+      <div id="stMsg"></div>
+      <p class="xnote">Google ukáže varování, že aplikaci neověřil. Je to tvůj vlastní skript: <b>Rozšířená nastavení → Přejít na…</b> Skript tabulku jen čte. „Kdokoli“ znamená, že adresu smí otevřít každý, data ale vydá jen s tajným klíčem, který je ve skriptu a ve tvých zařízeních. Adresu ani skript nikomu neposílej.</p>
+      <p class="xnote">Připojené portfolio se řídí tabulkou: pozice, které v něm upravíš tady v aplikaci, se při dalším načtení přepíšou.</p>`;
+    const msg = (t, bad) => { const m = b.querySelector("#stMsg"); if (m) m.innerHTML = `<p class="xnote" style="${bad ? "color:" + DN : ""}">${t}</p>`; };
+    b.querySelector("#stCopy").onclick = async e => { const x = e.target; try { const t = (await (await fetch("stocktracker-script.js", { cache:"no-cache" })).text()).replace("__KEY__", stKeyGet()); await navigator.clipboard.writeText(t); x.textContent = "✓ Zkopírováno"; } catch { msg("Kopírování se nepovedlo, zkus to ještě jednou.", true); } };
+    b.querySelector("#stAdd").onclick = async e => {
+      const url = b.querySelector("#stUrl").value.trim(); if (!ST_URL.test(url)) return msg("Tohle není adresa webové aplikace. Má začínat https://script.google.com/macros/s/ a končit /exec.", true);
+      e.target.disabled = true; msg("Načítám tabulku, může to trvat i půl minuty…");
+      try { if (stBusy) await stBusy; const j = await stFetch(url), n = pfNameOf(j.name);
+        if (!portfolios[n] && pfNames().length && !confirm(`Tabulka se jmenuje „${j.name}“. Portfolio „${n}“ v aplikaci zatím není. Vytvořit ho?`)){ e.target.disabled = false; return msg("Nic se nezměnilo. Portfolio se pozná podle konce názvu tabulky za pomlčkou, třeba „Stocktracker - Dávos“."); }
+        const rep = await stImport(n, j); stSrc[n] = url; store.set("stSrc", stSrc); re(); b.querySelector("#stMsg").innerHTML = `<p class="xnote">✅ ${rep.join("<br>")}</p>`; if (done) done(); }
+      catch (x) { e.target.disabled = false; msg("Nepovedlo se: " + esc(x.message || String(x)), true); }
+    };
+    const now = b.querySelector("#stNow"); if (now) now.onclick = async () => { now.disabled = true; now.textContent = "Načítám…"; await stRun(true); if (b.isConnected) re(); if (done) done(); };
+    b.querySelectorAll("[data-off]").forEach(x => x.onclick = () => { if (!confirm(`Odpojit ${x.dataset.off}? Portfolio zůstane, jen se přestane samo načítat.`)) return; delete stSrc[x.dataset.off]; delete stState[x.dataset.off]; store.set("stSrc", stSrc); store.set("stState", stState); re(); });
+  });
+}
 
 // ---- Purchases and sales: { portfolio: { symbol: [[day, "b" | "s", pieces, price, currency]] } } ----
 let trades = store.get("trades", {}), trShow = store.get("trShow", true), trHits = [];
-async function importTrades(name, ws, XLSX){
-  const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null }), up = c => String(c == null ? "" : c).trim().toUpperCase();
+async function importTrades(name, rows){
+  const up = c => String(c == null ? "" : c).trim().toUpperCase();
   const hi = rows.findIndex(r => r && r.some(c => up(c) === "TICKER") && r.some(c => up(c) === "TRANSACTION")); if (hi < 0) return 0;
   const H = rows[hi].map(up), [cD, cT, cX, cQ, cP, cC, cR] = ["DATE", "TICKER", "TRANSACTION", "QUANTITY", "UNIT AMOUNT", "CURRENCY", "STOCK SPLIT RATIO"].map(n => H.indexOf(n));
   if ([cD, cT, cX, cQ, cP].some(c => c < 0)) return 0;
@@ -353,6 +424,8 @@ function openPortfolio(){
     const tabs = ["Vše", ...names].map(n => `<button class="xbtn" data-pf="${esc(n)}" style="${n === pfView ? "border-color:var(--accent);color:var(--accent)" : ""}">${esc(n)}</button>`).join("");
     b.innerHTML = `<div class="xrow">${tabs}<span style="flex:1"></span>
         <label class="xbtn" style="cursor:pointer">📥 Importovat ze Stocktrackeru (.xlsx)<input type="file" id="pfImp" accept=".xlsx,.xls" multiple hidden></label>
+        ${names.length > 1 ? '<button class="xbtn" id="pfCmp">👥 Vedle sebe</button>' : ""}${Object.keys(trades).length ? '<button class="xbtn" id="pfEv">🎯 Obchody vs. S&P</button>' : ""}
+        <button class="xbtn" id="pfAuto">🔄 Automaticky${Object.keys(stSrc).length ? " ✓" : ""}</button>
         <button class="xbtn" id="pfNew">+ Portfolio</button>${pfView !== "Vše" ? '<button class="xbtn danger" id="pfDel">Smazat portfolio</button>' : ""}</div>
       <div id="pfMsg"></div>` +
       (rows.length ? `<div class="xsum">
@@ -374,8 +447,10 @@ function openPortfolio(){
     b.querySelectorAll("[data-pf]").forEach(x => x.onclick = () => { pfView = x.dataset.pf; store.set("pfView", pfView); re(); });
     b.querySelectorAll("tr.click").forEach(tr => tr.onclick = () => editHolding(tr.dataset.s, pfView !== "Vše" ? pfView : null));
     const al = b.querySelector("#pfAlloc"); if (al) al.onclick = ev => { ev.preventDefault(); openAlloc(pfView); };
+    const pc1 = b.querySelector("#pfCmp"), pe1 = b.querySelector("#pfEv"); if (pc1) pc1.onclick = openPfCompare; if (pe1) pe1.onclick = openEval;
+    b.querySelector("#pfAuto").onclick = () => openStock(re);
     b.querySelector("#pfNew").onclick = () => { const n = prompt("Název nového portfolia:"); if (n && n.trim()){ portfolios[n.trim()] = portfolios[n.trim()] || {}; pfView = n.trim(); savePf(); re(); } };
-    const del = b.querySelector("#pfDel"); if (del) del.onclick = () => { if (confirm(`Smazat portfolio „${pfView}“?`)){ delete portfolios[pfView]; delete trades[pfView]; store.set("trades", trades); pfView = "Vše"; savePf(); re(); } };
+    const del = b.querySelector("#pfDel"); if (del) del.onclick = () => { if (confirm(`Smazat portfolio „${pfView}“?`)){ delete portfolios[pfView]; delete trades[pfView]; store.set("trades", trades); delete stSrc[pfView]; store.set("stSrc", stSrc); pfView = "Vše"; savePf(); re(); } };
     b.querySelector("#pfImp").onchange = async e => {
       const files = [...e.target.files]; if (!files.length) return;
       const exist = files.map(f => f.name.replace(/\.xlsx?$/i, "").split(" - ").pop().trim()).filter(n => portfolios[n]);
@@ -983,7 +1058,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["noteTold","trades","trShow","pushKey","pushOn","pushMacro","pushMkt","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["noteTold","trades","stSrc","stKey","trShow","pushKey","pushOn","pushMacro","pushMkt","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 // Every synced key has its own time of last real change (syncStamps). Sync = read the Gist, keep the newer version of
 // each key, write the result back – so opening the app on a phone can't overwrite newer lists from the computer.
@@ -1010,6 +1085,7 @@ const localKeys = () => { const a = []; for (let i = 0; i < localStorage.length;
 const localTime = k => keyStamps[k] != null ? keyStamps[k] : baseStamp;
 const pack = (data, stamps) => ({ app:"muj-graf", v:2, updatedAt: Date.now(), stamps, data });
 function snapshot(){ const data = {}, st = {}; localKeys().forEach(k => { data[k] = store.get(k, null); st[k] = localTime(k); }); return pack(data, st); }
+const snapFile = () => { const s = snapshot(); ["pushKey", "stKey", "stSrc"].forEach(k => { delete s.data[k]; delete s.stamps[k]; }); return s; }; // a file on the disk carries no keys
 const gistBody = snap => ({ description:"Charts – synchronizace", files:{ "muj-graf.json":{ content: JSON.stringify(snap) } } });
 async function findGist(){
   const r = await gh("/gists?per_page=100"); if (!r.ok) throw new Error(r.status);
@@ -1107,7 +1183,7 @@ function openSync(){
       <div id="bkList"></div>
       <p class="xnote">Záloha obsahuje seznamy, kresby, indikátory, portfolia, poznámky a nastavení (bez klíčů a tokenů). GitHub si pamatuje každou uloženou verzi, takže se můžeš vrátit i o několik dní zpět.</p>`;
     b.querySelector("#bkDown").onclick = () => {
-      const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(snapshot(), null, 1)], { type:"application/json" })), download: "charts-zaloha-" + new Date().toISOString().slice(0, 10) + ".json" });
+      const a = el("a", { href: URL.createObjectURL(new Blob([JSON.stringify(snapFile(), null, 1)], { type:"application/json" })), download: "charts-zaloha-" + new Date().toISOString().slice(0, 10) + ".json" });
       document.body.appendChild(a); a.click(); setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
     };
     b.querySelector("#bkUp").onclick = () => b.querySelector("#bkFile").click();
@@ -1696,8 +1772,7 @@ const TZ = { "Ticker":"ticker", "Firma":"name", "Portfolio":"pf", "Sentiment":"s
   "Jak spočteno":"how", "Měna (auto)":"cur", "Témata (rizika)":"themes", "Ohrožení násobku":"risk", "Klíčové ukazatele (verdikt)":"kpi", "Hloubková teze":"deep" };
 const tzNum = v => { if (v == null || v === "") return null; const n = typeof v === "number" ? v : parseFloat(String(v).replace(/\s/g, "").replace(",", ".")); return isFinite(n) && n > 0 ? n : null; };
 const tzDate = v => typeof v === "number" ? new Date(Math.round((v - 25569) * 864e5)).toISOString().slice(0, 10) : v ? String(v).trim() : "";
-async function importTeze(ws, XLSX){
-  const rows = XLSX.utils.sheet_to_json(ws, { header:1, raw:true, defval:null });
+async function importTeze(rows){
   const hi = rows.findIndex(r => r && r.some(c => String(c).trim() === "Ticker") && r.some(c => String(c).trim() === "Teze"));
   if (hi < 0) return "list „Teze“ nemá očekávané sloupce";
   const H = rows[hi].map(c => String(c || "").trim()), items = [];
@@ -1713,7 +1788,7 @@ async function importTeze(ws, XLSX){
   const map = await resolveTickers(items.map(o => ({ ticker: String(o.ticker), cur: o.cur || "" })));
   let ok = 0; const miss = [];
   items.forEach(o => { const s = map[String(o.ticker)]; if (!s){ miss.push(o.ticker); return; }
-    const n = notes[s] || {}; delete o.ticker; notes[s] = { ...n, tz: o, tzAt: Date.now() }; ok++; });
+    const n = notes[s] || {}; delete o.ticker; notes[s] = { ...n, tz: o, tzAt: n.tzAt && JSON.stringify(n.tz) === JSON.stringify(o) ? n.tzAt : Date.now() }; ok++; });
   store.set("notes", notes); drawVer++; renderInfo();
   return `načteno ${ok} ${ok === 1 ? "teze" : ok >= 2 && ok <= 4 ? "teze" : "tezí"}${miss.length ? ` (nenašel jsem: ${miss.join(", ")})` : ""}`;
 }
@@ -2589,6 +2664,100 @@ function openRisk(view){
 }
 topBtn("risk", "Rizika", "Rizika portfolia – co se hýbe společně", () => openRisk(pfView));
 HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.risk) + "<small>Rizika</small>", false, () => { closeSheet(); openRisk(pfView); }));
+
+// =====================================================================
+// 27) PORTFOLIOS SIDE BY SIDE – the same stock in every account: weight and profit; what one has and another does not
+// =====================================================================
+css.textContent += `
+  .cmpW { overflow:auto; } .cmpW th:first-child, .cmpW td:first-child { position:sticky; left:0; background:#10141d; z-index:1; }
+  .cmpW td small { display:block; font-size:11px; } .cmpW td.hi { background:#e0b84a1f; } .cmpW th[data-sort] { cursor:pointer; }
+  .cmpS { display:grid; grid-template-columns:repeat(auto-fit, minmax(150px, 1fr)); gap:8px; margin-bottom:12px; }
+  .cmpS > div { border:1px solid #ffffff1c; background:#ffffff0a; border-radius:11px; padding:9px 11px; font-size:12.5px; line-height:1.5; font-variant-numeric:tabular-nums; } .cmpS b.v { font-size:16px; }
+`;
+function openPfCompare(){
+  let only = false, sort = null;
+  modal("Portfolia vedle sebe", (b, re) => {
+    const names = pfNames().filter(n => Object.keys(portfolios[n]).length);
+    if (names.length < 2){ b.innerHTML = '<p class="xnote">Na srovnání jsou potřeba aspoň dvě portfolia s pozicemi.</p>'; return; }
+    if (!names.includes(sort)) sort = names[0];
+    const P = {}; let wait = 0;
+    names.forEach(n => { const l = Object.keys(portfolios[n]).map(s => posOf(s, [n])); wait += l.filter(p => !p || p.valueCZK == null).length; const ps = l.filter(p => p && p.valueCZK != null), sum = f => ps.reduce((a, p) => a + (p[f] || 0), 0);
+      P[n] = { by: Object.fromEntries(ps.map(p => [p.sym, p])), v: sum("valueCZK"), c: sum("costCZK"), d: sum("dayCZK"), k: ps.length }; });
+    const w = (n, s) => P[n].by[s] ? P[n].by[s].valueCZK / P[n].v * 100 : 0, gap = s => { const x = names.map(n => w(n, s)); return Math.max(...x) - Math.min(...x); };
+    const all = [...new Set(names.flatMap(n => Object.keys(P[n].by)))], rows = all.filter(s => !only || gap(s) >= 3).sort((a, c) => w(sort, c) - w(sort, a) || gap(c) - gap(a));
+    const lone = names.map(n => ({ n, l: all.filter(s => P[n].by[s] && names.every(m => m === n || !P[m].by[s])) })).filter(x => x.l.length), miss = names.map(n => ({ n, l: all.filter(s => !P[n].by[s] && names.every(m => m === n || P[m].by[s])) })).filter(x => x.l.length && names.length > 2);
+    const nm = l => l.map(s => esc(symOf(s)[1])).join(", "), pn = n => `<b style="color:${pfColor(n)}">${esc(n)}</b>`;
+    b.innerHTML = `<div class="cmpS">${names.map(n => { const x = P[n], pl = x.c ? (x.v / x.c - 1) * 100 : 0, dp = x.v - x.d ? x.d / (x.v - x.d) * 100 : 0; return `<div>${pn(n)}<br><b class="v">${czk(x.v)}</b><br>dnes <b class="${cls(dp)}">${sign(dp)} %</b><br>celkem <b class="${cls(pl)}">${sign(pl)} %</b><br><span style="color:var(--muted)">${x.k} pozic</span></div>`; }).join("")}</div>
+      ${lone.length || miss.length ? `<div class="why" style="margin-bottom:10px">${miss.map(x => `<div style="margin:3px 0">Chybí jen v ${pn(x.n)}: ${nm(x.l)}</div>`).join("")}${lone.map(x => `<div style="margin:3px 0">Jen v ${pn(x.n)}: ${nm(x.l)}</div>`).join("")}</div>` : ""}
+      <label style="font-size:13px"><input type="checkbox" id="cmpO" ${only ? "checked" : ""}> jen rozdíly od 3 procentních bodů</label>
+      <div class="cmpW" style="margin-top:8px"><table class="xt"><thead><tr><th>Akcie</th>${names.map(n => `<th data-sort="${esc(n)}" style="color:${pfColor(n)}" title="Seřadit podle váhy">${esc(n)}${n === sort ? " ↓" : ""}</th>`).join("")}</tr></thead><tbody>
+      ${rows.map(s => { const g = gap(s), mx = Math.max(...names.map(n => w(n, s))); return `<tr class="click" data-s="${esc(s)}"><td><b>${esc(symOf(s)[1])}</b></td>${names.map(n => { const p = P[n].by[s]; return p ? `<td class="${g >= 5 && w(n, s) === mx ? "hi" : ""}"><b>${fmt(w(n, s), 1)} %</b><small class="${cls(p.plPct)}">${sign(p.plPct)} %</small></td>` : '<td style="color:var(--muted)">–</td>'; }).join("")}</tr>`; }).join("") || `<tr><td colspan="${names.length + 1}">Žádné větší rozdíly.</td></tr>`}
+      </tbody></table></div>${wait ? `<p class="xnote">Ještě se načítá cena ${wait} pozic, váhy se můžou změnit.</p>` : ""}
+      <p class="xnote">Velké číslo je podíl akcie na hodnotě akcií v portfoliu (bez volné hotovosti), malé je zisk nebo ztráta v Kč. Žlutě: v tomhle portfoliu je akcie aspoň o 5 procentních bodů větší než tam, kde je nejmenší. Klikni na název portfolia pro seřazení, na akcii pro graf.</p>`;
+    b.querySelector("#cmpO").onchange = e => { only = e.target.checked; re(); };
+    b.querySelectorAll("[data-sort]").forEach(x => x.onclick = () => { sort = x.dataset.sort; re(); });
+    b.querySelectorAll("[data-s]").forEach(x => x.onclick = () => { b.closest("dialog").close(); select(x.dataset.s); });
+  }, true);
+}
+// =====================================================================
+// 28) HOW THE TRADES WORKED OUT – every purchase against S&P 500 bought on the same day; price after every sale
+// =====================================================================
+// Lots are matched first in, first out: a sold part counts up to the day of the sale, the rest up to today
+function evalTrades(tr, px, spy, fx){
+  const by = {}, sells = []; const today = new Date().toISOString().slice(0, 10), now = spy(today);
+  for (const s in tr){
+    const q = px[s]; if (!q || !(q.close > 0)) continue; const f = fx(q.currency); if (!f) continue;
+    const lots = [], r = { s, n:0, inv:0, val:0, spy:0, open:0 };
+    for (const [day, side, qty, p, cur] of tr[s]){
+      if (cur && q.currency && cur !== q.currency) continue; const b = spy(day); if (!b) continue;
+      if (side === "b") lots.push({ day, left: qty, p, b });
+      else {
+        sells.push({ s, day, qty, p, cur: q.currency, amt: qty * p * f, r: (q.close / p - 1) * 100, m: (now / b - 1) * 100 });
+        let k = qty; for (const l of lots){ if (k <= 1e-9) break; const x = Math.min(k, l.left); if (!(x > 0)) continue; l.left -= x; k -= x; r.inv += x * l.p * f; r.val += x * p * f; r.spy += x * l.p * f * b / l.b; }
+      }
+    }
+    if (!lots.length) continue; r.n = lots.length;
+    lots.forEach(l => { if (l.left > 1e-6){ r.open += l.left; r.inv += l.left * l.p * f; r.val += l.left * q.close * f; r.spy += l.left * l.p * f * now / l.b; } });
+    r.r = (r.val / r.inv - 1) * 100; r.m = (r.spy / r.inv - 1) * 100; r.d = r.r - r.m; r.czk = r.val - r.spy; by[s] = r;
+  }
+  return { rows: Object.values(by).sort((a, b) => b.czk - a.czk), sells: sells.sort((a, b) => a.day < b.day ? 1 : -1) };
+}
+let evPx = null, evSpy = null, evAt = 0;
+async function loadEval(){
+  const syms = [...new Set(Object.values(trades).flatMap(t => Object.keys(t)))];
+  const [px, spy] = await Promise.all([scan(syms, ["close", "currency", "description"]), benchPrices("AMEX:SPY", false).catch(async e => { // no Twelve Data key → a year of daily prices through the Worker
+    if (!proxyOf()) throw e; await loadRisk(["SPY"]); const o = riskPx.SPY || {}, d = Object.keys(o).sort(); if (!d.length) throw e;
+    return x => { let r = null; for (const k of d){ if (k > x) break; r = o[k]; } return r; }; })]);
+  evPx = px; evSpy = spy; evAt = Date.now();
+}
+function openEval(){
+  let view = store.get("evView", ""), busy = false, err = "";
+  modal("Obchody proti S&P 500", (b, re) => {
+    const names = pfNames().filter(n => trades[n] && Object.keys(trades[n]).length); if (!names.includes(view)) view = names[0];
+    if (!names.length){ b.innerHTML = '<p class="xnote">Zatím tu nejsou obchody. V Portfoliu naimportuj soubory ze Stocktrackeru nebo zapni automatické načítání.</p>'; return; }
+    const head = `<div class="xrow">${names.map(n => `<button class="xbtn" data-v="${esc(n)}" style="${n === view ? "border-color:var(--accent);color:var(--accent)" : ""}">${esc(n)}</button>`).join("")}</div>`;
+    const wire = () => { b.querySelectorAll("[data-v]").forEach(x => x.onclick = () => { view = x.dataset.v; store.set("evView", view); re(); }); const a = b.querySelector("#evA"); if (a) a.onclick = () => { err = ""; re(); }; };
+    if (err){ b.innerHTML = head + `<p class="xnote">Ceny se nepodařilo načíst. <button class="xbtn" id="evA">Zkusit znovu</button></p>`; return wire(); }
+    if (!evPx || Date.now() - evAt > 15 * 60e3 || !usdczk()){
+      b.innerHTML = head + '<p class="xnote">Načítám ceny…</p>'; wire();
+      if (!busy){ busy = true; Promise.all([loadEval(), usdczk() ? 0 : loadQuotes()]).then(() => { if (!usdczk()) throw 0; }).catch(e => { err = "x"; }).finally(() => { busy = false; if (b.isConnected) re(); }); }
+      return;
+    }
+    const { rows, sells } = evalTrades(trades[view], evPx, evSpy, toCZK), sum = f => rows.reduce((a, r) => a + r[f], 0), inv = sum("inv"), my = inv ? (sum("val") / inv - 1) * 100 : 0, sp = inv ? (sum("spy") / inv - 1) * 100 : 0, win = rows.filter(r => r.d > 0).length, dif = sum("czk"), good = sells.filter(x => x.r < x.m).length;
+    const nm = s => `<b>${esc(symOf(s)[1])}</b>`, pc = v => `<span class="${cls(v)}">${sign(v)} %</span>`;
+    b.innerHTML = head + `<div class="xsum"><div><small>Tvoje nákupy</small><b class="${cls(my)}">${sign(my)} %</b><small>S&P 500 ve stejné dny ${sign(sp)} %</small></div>
+      <div><small>Proti S&P 500</small><b class="${cls(dif)}">${dif >= 0 ? "+" : "−"}${czk(Math.abs(dif))}</b><small>rozdíl z nákupů za ${czk(inv)}</small></div>
+      <div><small>Lepší než index</small><b>${win} z ${rows.length}</b><small>akcií</small></div>
+      ${sells.length ? `<div><small>Prodeje, které se vyplatily</small><b>${good} z ${sells.length}</b><small>akcie pak zaostala za indexem</small></div>` : ""}</div>
+      <div class="heatH">Nákupy podle akcií</div><div class="cmpW"><table class="xt"><thead><tr><th>Akcie</th><th>Výsledek</th><th>S&P 500</th><th>Rozdíl</th><th>Rozdíl v Kč</th><th>Investováno</th></tr></thead><tbody>
+      ${rows.map(r => `<tr class="click" data-t="${esc(r.s)}"><td>${nm(r.s)}<small style="color:var(--muted)">${r.n}× nákup${r.open > 1e-6 ? "" : " · prodáno"}</small></td><td>${pc(r.r)}</td><td>${pc(r.m)}</td><td><b class="${cls(r.d)}">${(r.d > 0 ? "+" : "") + fmt(r.d, 1)} b.</b></td><td class="${cls(r.czk)}">${r.czk >= 0 ? "+" : "−"}${czk(Math.abs(r.czk))}</td><td>${czk(r.inv)}</td></tr>`).join("")}</tbody></table></div>
+      ${sells.length ? `<div class="heatH">Prodeje: co udělala cena potom</div><div class="cmpW"><table class="xt"><thead><tr><th>Akcie</th><th>Prodáno za</th><th>Od prodeje</th><th>S&P 500</th><th>Prodej</th></tr></thead><tbody>${sells.map(x => `<tr class="click" data-t="${esc(x.s)}"><td>${nm(x.s)}<small style="color:var(--muted)">${csDay(x.day)}</small></td><td>${fmt(x.p)} ${esc(x.cur || "")}</td><td>${pc(x.r)}</td><td>${pc(x.m)}</td><td>${x.r < x.m ? '<span class="up">vyplatil se</span>' : '<span class="dn">předčasný</span>'}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      <p class="xnote">Každý nákup se porovnává s tím, kdybys ve stejný den za stejnou částku koupil S&P 500 (fond SPY). Prodaná část se počítá do dne prodeje, zbytek do dneška. „b.“ jsou procentní body. V měně akcie, částky dnešním kurzem, bez dividend a poplatků. Krátká doba od nákupu nebo prodeje o kvalitě rozhodnutí moc neříká.</p>`;
+    wire(); b.querySelectorAll("[data-t]").forEach(x => x.onclick = () => openTrades(x.dataset.t));
+  }, true);
+}
+SYMI.two = '<rect x="3" y="4" width="6" height="12" rx="1.5"/><rect x="11" y="4" width="6" height="12" rx="1.5"/><path d="M5 8h2M13 11h2"/>'; SYMI.aim = '<circle cx="10" cy="10" r="7"/><circle cx="10" cy="10" r="3"/>';
+HOOKS.moreSheet.push(g => { chip(g, svgI(SYMI.two) + "<small>Vedle sebe</small>", false, () => { closeSheet(); openPfCompare(); }); chip(g, svgI(SYMI.aim) + "<small>Vs. S&P 500</small>", false, () => { closeSheet(); openEval(); }); });
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();
