@@ -1058,7 +1058,7 @@ renderIndDialog = function(){
 // =====================================================================
 // 9) SYNC – everything (except API keys) to a private GitHub Gist
 // =====================================================================
-const SYNC_KEYS = ["noteTold","trades","stSrc","stKey","trShow","pushKey","pushOn","pushMacro","pushMkt","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
+const SYNC_KEYS = ["noteTold","trades","stSrc","stKey","evFrom","trShow","pushKey","pushOn","pushMacro","pushMkt","newsProxy","newsCs","notes","fboxOpen","calScope","scrOn","scrScope","sections","inds","portfolios","pfView","pfMeta","pfHist","toolDefaults","lockAll","alerts","compares","templates","layout","minis","magnet","ctype","scale"];
 const isSynced = k => SYNC_KEYS.includes(k) || k.startsWith("draw:");
 // Every synced key has its own time of last real change (syncStamps). Sync = read the Gist, keep the newer version of
 // each key, write the result back – so opening the app on a phone can't overwrite newer lists from the computer.
@@ -2703,25 +2703,29 @@ function openPfCompare(){
 // 28) HOW THE TRADES WORKED OUT – every purchase against S&P 500 bought on the same day; price after every sale
 // =====================================================================
 // Lots are matched first in, first out: a sold part counts up to the day of the sale, the rest up to today
-function evalTrades(tr, px, spy, fx){
+// from = first day that counts: older lots are only used up by later sales, they never enter the result
+function evalTrades(tr, px, spy, fx, from = ""){
   const by = {}, sells = []; const today = new Date().toISOString().slice(0, 10), now = spy(today);
   for (const s in tr){
     const q = px[s]; if (!q || !(q.close > 0)) continue; const f = fx(q.currency); if (!f) continue;
     const lots = [], r = { s, n:0, inv:0, val:0, spy:0, open:0 };
     for (const [day, side, qty, p, cur] of tr[s]){
-      if (cur && q.currency && cur !== q.currency) continue; const b = spy(day); if (!b) continue;
-      if (side === "b") lots.push({ day, left: qty, p, b });
+      if (cur && q.currency && cur !== q.currency) continue; const old = day < from, b = spy(day); if (!b && !old) continue;
+      if (side === "b") lots.push({ day, left: qty, p, b, old });
       else {
-        sells.push({ s, day, qty, p, cur: q.currency, amt: qty * p * f, r: (q.close / p - 1) * 100, m: (now / b - 1) * 100 });
-        let k = qty; for (const l of lots){ if (k <= 1e-9) break; const x = Math.min(k, l.left); if (!(x > 0)) continue; l.left -= x; k -= x; r.inv += x * l.p * f; r.val += x * p * f; r.spy += x * l.p * f * b / l.b; }
+        if (!old) sells.push({ s, day, qty, p, cur: q.currency, amt: qty * p * f, r: (q.close / p - 1) * 100, m: (now / b - 1) * 100 });
+        let k = qty; for (const l of lots){ if (k <= 1e-9) break; const x = Math.min(k, l.left); if (!(x > 0)) continue; l.left -= x; k -= x; if (l.old) continue; r.inv += x * l.p * f; r.val += x * p * f; r.spy += x * l.p * f * b / l.b; }
       }
     }
-    if (!lots.length) continue; r.n = lots.length;
-    lots.forEach(l => { if (l.left > 1e-6){ r.open += l.left; r.inv += l.left * l.p * f; r.val += l.left * q.close * f; r.spy += l.left * l.p * f * now / l.b; } });
+    const mine = lots.filter(l => !l.old); if (!mine.length) continue; r.n = mine.length;
+    mine.forEach(l => { if (l.left > 1e-6){ r.open += l.left; r.inv += l.left * l.p * f; r.val += l.left * q.close * f; r.spy += l.left * l.p * f * now / l.b; } });
     r.r = (r.val / r.inv - 1) * 100; r.m = (r.spy / r.inv - 1) * 100; r.d = r.r - r.m; r.czk = r.val - r.spy; by[s] = r;
   }
   return { rows: Object.values(by).sort((a, b) => b.czk - a.czk), sells: sells.sort((a, b) => a.day < b.day ? 1 : -1) };
 }
+// Since when a portfolio is judged: your date, otherwise the start of 2026, or later after a big withdrawal (an account taken over, forced sales)
+let evFrom = store.get("evFrom", {});
+const evAuto = n => { const s = pfStart(n); return s && s.d > "2026-01-01" ? s.d : "2026-01-01"; }, evStart = n => evFrom[n] != null ? evFrom[n] : evAuto(n);
 let evPx = null, evSpy = null, evAt = 0;
 async function loadEval(){
   const syms = [...new Set(Object.values(trades).flatMap(t => Object.keys(t)))];
@@ -2743,16 +2747,20 @@ function openEval(){
       if (!busy){ busy = true; Promise.all([loadEval(), usdczk() ? 0 : loadQuotes()]).then(() => { if (!usdczk()) throw 0; }).catch(e => { err = "x"; }).finally(() => { busy = false; if (b.isConnected) re(); }); }
       return;
     }
-    const { rows, sells } = evalTrades(trades[view], evPx, evSpy, toCZK), sum = f => rows.reduce((a, r) => a + r[f], 0), inv = sum("inv"), my = inv ? (sum("val") / inv - 1) * 100 : 0, sp = inv ? (sum("spy") / inv - 1) * 100 : 0, win = rows.filter(r => r.d > 0).length, dif = sum("czk"), good = sells.filter(x => x.r < x.m).length;
+    const { rows, sells } = evalTrades(trades[view], evPx, evSpy, toCZK, evStart(view)), sum = f => rows.reduce((a, r) => a + r[f], 0), inv = sum("inv"), my = inv ? (sum("val") / inv - 1) * 100 : 0, sp = inv ? (sum("spy") / inv - 1) * 100 : 0, win = rows.filter(r => r.d > 0).length, dif = sum("czk"), good = sells.filter(x => x.r < x.m).length;
+    const from = evStart(view), year = new Date().getFullYear() + "-01-01", skip = Object.values(trades[view]).flat().filter(t => t[0] < from).length, noPx = Object.values(trades[view]).flat().filter(t => t[0] >= from && !evSpy(t[0])).length, on = "border-color:var(--accent);color:var(--accent)";
     const nm = s => `<b>${esc(symOf(s)[1])}</b>`, pc = v => `<span class="${cls(v)}">${sign(v)} %</span>`;
-    b.innerHTML = head + `<div class="xsum"><div><small>Tvoje nákupy</small><b class="${cls(my)}">${sign(my)} %</b><small>S&P 500 ve stejné dny ${sign(sp)} %</small></div>
+    b.innerHTML = head + `<div class="xrow" style="margin-top:8px;font-size:13px">Počítat obchody od <input type="date" id="evD" value="${from}" style="font-size:14px;padding:5px 8px"><button class="xbtn" data-f="${year}" style="${from === year ? on : ""}">Letos</button><button class="xbtn" data-f="" style="${from ? "" : on}">Všechny</button></div>${rows.length || sells.length ? "" : '<p class="xnote">Od tohoto dne tu nejsou žádné obchody.</p>'}<div class="xsum"><div><small>Tvoje nákupy</small><b class="${cls(my)}">${sign(my)} %</b><small>S&P 500 ve stejné dny ${sign(sp)} %</small></div>
       <div><small>Proti S&P 500</small><b class="${cls(dif)}">${dif >= 0 ? "+" : "−"}${czk(Math.abs(dif))}</b><small>rozdíl z nákupů za ${czk(inv)}</small></div>
       <div><small>Lepší než index</small><b>${win} z ${rows.length}</b><small>akcií</small></div>
       ${sells.length ? `<div><small>Prodeje, které se vyplatily</small><b>${good} z ${sells.length}</b><small>akcie pak zaostala za indexem</small></div>` : ""}</div>
       <div class="heatH">Nákupy podle akcií</div><div class="cmpW"><table class="xt"><thead><tr><th>Akcie</th><th>Výsledek</th><th>S&P 500</th><th>Rozdíl</th><th>Rozdíl v Kč</th><th>Investováno</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="click" data-t="${esc(r.s)}"><td>${nm(r.s)}<small style="color:var(--muted)">${r.n}× nákup${r.open > 1e-6 ? "" : " · prodáno"}</small></td><td>${pc(r.r)}</td><td>${pc(r.m)}</td><td><b class="${cls(r.d)}">${(r.d > 0 ? "+" : "") + fmt(r.d, 1)} b.</b></td><td class="${cls(r.czk)}">${r.czk >= 0 ? "+" : "−"}${czk(Math.abs(r.czk))}</td><td>${czk(r.inv)}</td></tr>`).join("")}</tbody></table></div>
       ${sells.length ? `<div class="heatH">Prodeje: co udělala cena potom</div><div class="cmpW"><table class="xt"><thead><tr><th>Akcie</th><th>Prodáno za</th><th>Od prodeje</th><th>S&P 500</th><th>Prodej</th></tr></thead><tbody>${sells.map(x => `<tr class="click" data-t="${esc(x.s)}"><td>${nm(x.s)}<small style="color:var(--muted)">${csDay(x.day)}</small></td><td>${fmt(x.p)} ${esc(x.cur || "")}</td><td>${pc(x.r)}</td><td>${pc(x.m)}</td><td>${x.r < x.m ? '<span class="up">vyplatil se</span>' : '<span class="dn">předčasný</span>'}</td></tr>`).join("")}</tbody></table></div>` : ""}
+      ${noPx ? `<p class="xnote">⚠️ Vynechané obchody, pro které není historie S&P 500 (jsou moc staré): ${noPx}.</p>` : ""}
+      ${skip ? `<p class="xnote">Nezapočítané obchody před ${csDay(from)}: ${skip}. Když později prodáš akcie z té doby, prodej v seznamu bude, ale do výsledku nákupů se nepočítá.</p>` : ""}
       <p class="xnote">Každý nákup se porovnává s tím, kdybys ve stejný den za stejnou částku koupil S&P 500 (fond SPY). Prodaná část se počítá do dne prodeje, zbytek do dneška. „b.“ jsou procentní body. V měně akcie, částky dnešním kurzem, bez dividend a poplatků. Krátká doba od nákupu nebo prodeje o kvalitě rozhodnutí moc neříká.</p>`;
+    const setF = v => { evFrom[view] = v; store.set("evFrom", evFrom); re(); }; b.querySelectorAll("[data-f]").forEach(x => x.onclick = () => setF(x.dataset.f)); b.querySelector("#evD").onchange = e => { if (e.target.value) setF(e.target.value); };
     wire(); b.querySelectorAll("[data-t]").forEach(x => x.onclick = () => openTrades(x.dataset.t));
   }, true);
 }
