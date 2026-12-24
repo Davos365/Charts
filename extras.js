@@ -102,6 +102,8 @@ const fxToUSD = cur => !cur || cur === "USD" ? 1 : (quotes["FX_IDC:" + cur + "US
 const usdczk = () => (quotes["FX_IDC:USDCZK"] || {}).close || null;
 const czk = v => v == null ? "–" : Math.round(v).toLocaleString("cs-CZ") + " Kč";
 const money = (v, cur = "USD") => v == null || isNaN(v) ? "–" : fmt(v) + " " + cur;
+// Amounts without "Kč" or "ks" after them get marked here; the rest is found by privScan (section 30)
+let priv = store.get("priv", false); const amt = h => `<span class="amt"><i>${h}</i></span>`;
 
 // =====================================================================
 // 1) PORTFOLIOS – several portfolios (e.g. Family, Markétka, Dávos), import from Stocktracker .xlsx,
@@ -145,7 +147,7 @@ function editHolding(sym, pf){
     const h = (portfolios[pf] || {})[sym] || { qty:"", cost:"", costCur:"" };
     b.innerHTML = `<div class="xform">
       <label>Portfolio</label><select id="hp">${[...new Set([...names, pf])].map(n => `<option ${n === pf ? "selected" : ""}>${esc(n)}</option>`).join("")}<option value="__new">+ Nové portfolio…</option></select>
-      <label>Počet kusů</label><input id="hq" type="number" step="any" min="0" value="${h.qty}">
+      <label>Počet kusů</label><input id="hq" class="amtI" type="number" step="any" min="0" value="${h.qty}">
       <label>Průměrná nákupní cena</label><div style="display:flex;gap:6px"><input id="hc" type="number" step="any" min="0" value="${h.cost || (q.close != null ? q.close : "")}" style="flex:1;min-width:0">
         <select id="hcur"><option value="">${esc(q.currency || "USD")}</option><option value="CZK" ${h.costCur === "CZK" ? "selected" : ""}>CZK</option></select></div>
     </div><div class="xrow"><button class="primary" id="hs">Uložit</button>${(portfolios[pf] || {})[sym] ? '<button class="xbtn danger" id="hd">Odebrat pozici</button>' : ""}</div>
@@ -408,7 +410,7 @@ document.addEventListener("change", e => { if (e.target.matches && e.target.matc
 function openTrades(sym){
   modal("Obchody – " + symOf(sym)[1], b => {
     const l = tradesOf(sym).sort((a, c) => a.day < c.day ? 1 : -1), last = (quotes[sym] || {}).close, cur = (quotes[sym] || {}).currency;
-    b.innerHTML = trCheck() + `<table class="xt" style="margin-top:10px"><thead><tr><th>Datum</th><th>Obchod</th><th>Kusů</th><th>Cena</th><th title="Dnešní cena proti ceně obchodu">Cena od té doby</th></tr></thead><tbody>${l.map(t => { const c = last && (!t.cur || t.cur === cur) ? (last / t.p - 1) * 100 : null; return `<tr><td>${csDay(t.day)}<br><small style="color:${pfColor(t.n)}">${esc(t.n)}</small></td><td><span style="color:${t.side === "b" ? "#5cffd9" : "#ff5c8a"}">●</span> ${t.side === "b" ? "nákup" : "prodej"}</td><td>${qtyFmt(t.q)}</td><td>${fmt(t.p)}</td><td class="${cls(c)}">${c == null ? "–" : sign(c) + " %"}</td></tr>`; }).join("")}</tbody></table>`;
+    b.innerHTML = trCheck() + `<table class="xt" style="margin-top:10px"><thead><tr><th>Datum</th><th>Obchod</th><th>Kusů</th><th>Cena</th><th title="Dnešní cena proti ceně obchodu">Cena od té doby</th></tr></thead><tbody>${l.map(t => { const c = last && (!t.cur || t.cur === cur) ? (last / t.p - 1) * 100 : null; return `<tr><td>${csDay(t.day)}<br><small style="color:${pfColor(t.n)}">${esc(t.n)}</small></td><td><span style="color:${t.side === "b" ? "#5cffd9" : "#ff5c8a"}">●</span> ${t.side === "b" ? "nákup" : "prodej"}</td><td>${amt(qtyFmt(t.q))}</td><td>${fmt(t.p)}</td><td class="${cls(c)}">${c == null ? "–" : sign(c) + " %"}</td></tr>`; }).join("")}</tbody></table>`;
   });
 }
 
@@ -427,18 +429,19 @@ function openPortfolio(){
         ${rows.length ? '<button class="xbtn" id="pfDep">💰 Rozdělit vklad</button>' : ""}
         ${names.length > 1 ? '<button class="xbtn" id="pfCmp">👥 Vedle sebe</button>' : ""}${Object.keys(trades).length ? '<button class="xbtn" id="pfEv">🎯 Obchody vs. S&P</button>' : ""}
         <button class="xbtn" id="pfAuto">🔄 Automaticky${Object.keys(stSrc).length ? " ✓" : ""}</button>
+        <button class="xbtn privBtn" data-l="1" title="${privTip()}">${eyeSvg()} ${priv ? "Ukázat částky" : "Skrýt částky"}</button>
         <button class="xbtn" id="pfNew">+ Portfolio</button>${pfView !== "Vše" ? '<button class="xbtn danger" id="pfDel">Smazat portfolio</button>' : ""}</div>
       <div id="pfMsg"></div>` +
       (rows.length ? `<div class="xsum">
-        <div><small>Hodnota</small><b>${czk(tot.v)}</b><small>${u ? money(tot.v / u) : ""}</small></div>
-        <div><small>Nerealizovaný zisk / ztráta</small><b class="${cls(pl)}">${pl > 0 ? "+" : ""}${czk(pl)}</b><small class="${cls(pl)}">${tot.c ? sign(pl / tot.c * 100) + " %" : ""}${u ? " · " + sign(pl / u) + " USD" : ""}</small></div>
+        <div><small>Hodnota</small><b>${czk(tot.v)}</b><small>${u ? amt(money(tot.v / u)) : ""}</small></div>
+        <div><small>Nerealizovaný zisk / ztráta</small><b class="${cls(pl)}">${pl > 0 ? "+" : ""}${czk(pl)}</b><small class="${cls(pl)}">${tot.c ? sign(pl / tot.c * 100) + " %" : ""}${u ? " · " + amt(sign(pl / u) + " USD") : ""}</small></div>
         <div><small>Dnes</small><b class="${cls(tot.d)}">${tot.d > 0 ? "+" : ""}${czk(tot.d)}</b><small class="${cls(tot.d)}">${tot.v ? sign(tot.d / (tot.v - tot.d) * 100) + " %" : ""}</small></div>
         <div><small>Dividendy / rok (odhad)</small><b>${czk(rows.reduce((a, r) => a + (divYear(r) || 0), 0))}</b><small>${tot.v ? fmt(rows.reduce((a, r) => a + (divYear(r) || 0), 0) / tot.v * 100) + " % z hodnoty" : ""} · <a href="#" id="pfAlloc">📊 Složení</a></small></div>
         <div><small>Kurz USD/CZK</small><b>${u ? fmt(u, 3) : "–"}</b><small>${rows.length} pozic</small></div>
       </div>
       <div style="overflow:auto"><table class="xt"><thead><tr><th>Akcie</th><th>Kusů</th><th>Prům. cena</th><th>Cena</th><th>Hodnota</th><th>P/L</th><th>P/L %</th><th>Dnes</th><th>Váha</th><th title="Odhad ročních dividend (poslední roční dividenda × kusy)">Div./rok</th></tr></thead><tbody>
       ${rows.map(r => `<tr class="click" data-s="${esc(r.sym)}"><td><b>${esc(symOf(r.sym)[1])}</b></td>
-        <td>${fmt(r.qty, r.qty % 1 ? 4 : 0)}</td><td>${fmt(r.avg)} ${esc(r.cur)}</td><td>${fmt(r.q.close)}</td><td>${czk(r.valueCZK)}</td>
+        <td>${amt(fmt(r.qty, r.qty % 1 ? 4 : 0))}</td><td>${fmt(r.avg)} ${esc(r.cur)}</td><td>${fmt(r.q.close)}</td><td>${czk(r.valueCZK)}</td>
         <td class="${cls(r.plCZK)}">${r.plCZK > 0 ? "+" : ""}${czk(r.plCZK)}</td><td class="${cls(r.plCZK)}">${sign(r.plPct)} %</td><td class="${cls(r.dayCZK)}">${r.dayCZK != null ? (r.dayCZK > 0 ? "+" : "") + czk(r.dayCZK) : "–"}</td>
         <td>${tot.v && r.valueCZK ? fmt(r.valueCZK / tot.v * 100, 1) + " %" : "–"}</td><td>${divYear(r) ? czk(divYear(r)) : "–"}</td></tr>`).join("")}
       </tbody></table></div>` : `<p class="xnote">${names.length ? "V tomto portfoliu zatím nic není." : "Zatím žádné portfolio."} Importuj své soubory ze Stocktrackeru (list „Portfolio“), nebo u akcie v seznamu klikni na <b>⋯ → Zadat pozici</b>.</p>`) +
@@ -574,7 +577,7 @@ function openPerf(){
       const ret = twr(h, !(whole && range === "all")), myRet = ret[ret.length - 1].value;
       const box = el("div", { className:"xpf" });
       box.innerHTML = `<div class="xrow" style="margin:14px 0 6px"><b style="color:${c};font-size:16px">${esc(n)}</b>
-        <span class="xnote" style="margin:0">od ${new Date(h[0].d).toLocaleDateString("cs-CZ")}${whole && range !== "all" ? " (kratší historie)" : ""}${st0 ? ` <span title="Začátek grafu (velký výběr se nepočítá)">· start ${new Date(st0.d).toLocaleDateString("cs-CZ")}${st0.auto ? " – po velkém výběru" : ""}</span>` : ""} <select data-st="${esc(n)}" title="Začátek grafu pro „Vše“" style="font-size:11px;padding:1px 4px"><option value="">📅 start: auto</option><option value="none" ${(pfMeta[n] || {}).start === "none" ? "selected" : ""}>od začátku historie</option><option value="custom" ${(pfMeta[n] || {}).start && (pfMeta[n] || {}).start !== "none" ? "selected" : ""}>vlastní datum…</option></select> · hodnota <b>${base === "CZK" ? czk(last.mv) : money(last.mv)}</b> · vloženo ${base === "CZK" ? czk(last.cost) : money(last.cost)} · celkový P/L <b class="${cls(tpl)}">${base === "CZK" ? (tpl > 0 ? "+" : "") + czk(tpl) : sign(tpl) + " USD"}</b></span>
+        <span class="xnote" style="margin:0">od ${new Date(h[0].d).toLocaleDateString("cs-CZ")}${whole && range !== "all" ? " (kratší historie)" : ""}${st0 ? ` <span title="Začátek grafu (velký výběr se nepočítá)">· start ${new Date(st0.d).toLocaleDateString("cs-CZ")}${st0.auto ? " – po velkém výběru" : ""}</span>` : ""} <select data-st="${esc(n)}" title="Začátek grafu pro „Vše“" style="font-size:11px;padding:1px 4px"><option value="">📅 start: auto</option><option value="none" ${(pfMeta[n] || {}).start === "none" ? "selected" : ""}>od začátku historie</option><option value="custom" ${(pfMeta[n] || {}).start && (pfMeta[n] || {}).start !== "none" ? "selected" : ""}>vlastní datum…</option></select> · hodnota <b>${base === "CZK" ? czk(last.mv) : amt(money(last.mv))}</b> · vloženo ${base === "CZK" ? czk(last.cost) : amt(money(last.cost))} · celkový P/L <b class="${cls(tpl)}">${base === "CZK" ? (tpl > 0 ? "+" : "") + czk(tpl) : amt(sign(tpl) + " USD")}</b></span>
         <span style="flex:1"></span><span class="xnote" style="margin:0" data-res>Výkonnost <b class="${cls(myRet)}">${sign(myRet)} %</b> · SPY …</span></div>
         <div style="position:relative;height:230px;border:1px solid var(--line);border-radius:8px;overflow:hidden" data-c></div><div class="xnote" data-sub style="margin-top:4px"></div>`;
       b.appendChild(box);
@@ -583,7 +586,7 @@ function openPerf(){
         const moneyFmt = v => base === "CZK" ? Math.round(v).toLocaleString("cs-CZ") + " Kč" : fmt(v, 0) + " $";
         const ch = LC.createChart(cont, { autoSize:true, layout:{ background:{ type:"solid", color:"#090c14" }, textColor:"#9aa1b2", fontSize:11 },
           grid:{ vertLines:{ color:"#121826" }, horzLines:{ color:"#121826" } }, rightPriceScale:{ borderColor:"#262b38" },
-          timeScale:{ borderColor:"#262b38", rightBarStaysOnScroll:true }, localization:{ locale:"cs-CZ", priceFormatter: mode === "czk" ? moneyFmt : v => (v > 0 ? "+" : "") + v.toFixed(1) + " %" } });
+          timeScale:{ borderColor:"#262b38", rightBarStaysOnScroll:true }, localization:{ locale:"cs-CZ", priceFormatter: mode === "czk" ? v => priv ? "•••" : moneyFmt(v) : v => (v > 0 ? "+" : "") + v.toFixed(1) + " %" } });
         charts.push(ch);
         if (mode === "czk"){
           // My value vs. "every deposit/withdrawal bought/sold SPY on the same day"
@@ -606,8 +609,8 @@ function openPerf(){
             ss.setData(sim);
             const me = mine[mine.length - 1].value, sp = sim[sim.length - 1].value, diff = me - sp;
             const startV = range === "all" && whole ? h[0].cost : val(h[0]), added = h[h.length - 1].cost - h[0].cost;
-            res.innerHTML = `Teď <b>${moneyFmt(me)}</b> · v SPY by bylo <b>${moneyFmt(sp)}</b> · <b class="${cls(diff)}">${diff >= 0 ? "o " + moneyFmt(diff) + " víc" : "o " + moneyFmt(-diff) + " méně"}</b>`;
-            box.querySelector("[data-sub]").innerHTML = `Na začátku období ${moneyFmt(startV)}, za období jsi ${added >= 0 ? "přidal" : "vybral"} ${moneyFmt(Math.abs(added))}. Šedá čárkovaná = vloženo celkem.`;
+            res.innerHTML = `Teď <b>${amt(moneyFmt(me))}</b> · v SPY by bylo <b>${amt(moneyFmt(sp))}</b> · <b class="${cls(diff)}">${diff >= 0 ? "o " + amt(moneyFmt(diff)) + " víc" : "o " + amt(moneyFmt(-diff)) + " méně"}</b>`;
+            box.querySelector("[data-sub]").innerHTML = `Na začátku období ${amt(moneyFmt(startV))}, za období jsi ${added >= 0 ? "přidal" : "vybral"} ${amt(moneyFmt(Math.abs(added)))}. Šedá čárkovaná = vloženo celkem.`;
           } catch (e) { res.innerHTML = `SPY se nepodařilo načíst${e.needKey ? " (chybí klíč Twelve Data)" : e.message ? " – " + esc(e.message) : ""}`; }
           ch.timeScale().fitContent();
           return;
@@ -756,6 +759,7 @@ async function askNotify(){
 function beep(){ try { const c = new (window.AudioContext || window.webkitAudioContext)(), o = c.createOscillator(), g = c.createGain(); o.connect(g); g.connect(c.destination); o.frequency.value = 880; g.gain.value = 0.08; o.start(); setTimeout(() => { o.frequency.value = 1175; }, 160); setTimeout(() => { o.stop(); c.close(); }, 380); } catch {} }
 async function notify(title, body){
   toast(`🔔 <b>${esc(title)}</b><br>${esc(body).replace(/\n/g, "<br>")}`, 20000); beep();
+  if (priv) [title, body] = [title, body].map(x => String(x).replace(AMT_ALL, "•••"));
   if ("Notification" in window && Notification.permission === "granted"){
     try { const reg = await navigator.serviceWorker.getRegistration(); if (reg && reg.showNotification) await reg.showNotification(title, { body, icon:"icons/icon-192.png", tag:title + body }); else new Notification(title, { body, icon:"icons/icon-192.png" }); } catch {}
   }
@@ -1024,6 +1028,7 @@ function openKeys(){
       <tr><td>Časový rámec 1m · 5m · 15m · 1h · 4h</td><td><kbd>1</kbd> … <kbd>5</kbd></td></tr>
       <tr><td>Den · týden · měsíc</td><td><kbd>D</kbd> <kbd>W</kbd> <kbd>M</kbd></td></tr>
       <tr><td>Indikátory</td><td><kbd>I</kbd></td></tr>
+      <tr><td>Skrýt / ukázat částky</td><td><kbd>P</kbd></td></tr>
       <tr><td>Tato nápověda</td><td><kbd>?</kbd></td></tr>
     </tbody></table>`;
   });
@@ -2829,7 +2834,7 @@ function openDeposit(pf){
     const rows = syms.map(s => { const p = posOf(s, [n]), q = quotes[s], f = q && toCZK(q.currency || "USD"); return { s, cur: p && p.valueCZK || 0, px: q && q.close && f ? q.close * f : 0, wait: !(q && q.close && f) }; }).sort((a, c) => c.cur - a.cur || (t[c.s] || 0) - (t[a.s] || 0));
     const V = rows.reduce((a, r) => a + r.cur, 0), others = pfNames().filter(m => m !== n && targets[m] && Object.values(targets[m]).some(x => x > 0));
     b.innerHTML = `<div class="xrow">${pfNames().map(m => `<button class="xbtn" data-v="${esc(m)}" style="${m === n ? on : ""}">${esc(m)}</button>`).join("")}</div>
-      <div class="xrow" style="margin:10px 0">Vkládám <input id="dA" type="number" min="0" step="1000" inputmode="numeric" placeholder="20000" value="${esc(String(depAmt))}" style="width:130px"> Kč
+      <div class="xrow" style="margin:10px 0">Vkládám <input id="dA" class="amtI" type="number" min="0" step="1000" inputmode="numeric" placeholder="20000" value="${esc(String(depAmt))}" style="width:130px"> Kč
         <label style="font-size:13px"><input type="checkbox" id="dW" ${whole ? "checked" : ""}> jen celé kusy</label></div>
       <div id="dMsg"></div>
       <div class="cmpW"><table class="xt"><thead><tr><th>Akcie</th><th>Teď</th><th>Cíl %</th><th>Koupit</th><th>Za</th><th>Potom</th></tr></thead><tbody>
@@ -2920,6 +2925,44 @@ css.textContent += `
   }
   @media (prefers-reduced-transparency: reduce){ .toast, dialog { background:#121724; } }
 `;
+
+// =====================================================================
+// 30) PRIVACY MODE – hides amounts and share counts (percentages stay). Only on this device, not synced.
+// =====================================================================
+// The real number is not drawn at all; a blurred dummy of one fixed length stands in, so not even its size can be guessed.
+const AMT_RE = /[+\-−]?\d[\d\s.,]*(?:Kč|ks)(?![\p{L}\d])/u, AMT_ALL = new RegExp(AMT_RE.source, "gu");
+const privObs = new MutationObserver(l => l.forEach(m => { if (m.type === "characterData") privScan(m.target); else m.addedNodes.forEach(privScan); }));
+function privScan(root){
+  if (root.nodeType === 3) return privText(root);
+  if (root.nodeType !== 1 || root.closest(".amt, script, style, textarea, option, svg")) return;
+  const w = document.createTreeWalker(root, NodeFilter.SHOW_TEXT), l = []; while (w.nextNode()) l.push(w.currentNode); l.forEach(privText);
+}
+function privText(t){
+  const p = t.parentElement; if (!p || !AMT_RE.test(t.data) || p.closest(".amt, script, style, textarea, option, svg")) return;
+  const f = document.createDocumentFragment(); let at = 0;
+  for (const m of t.data.matchAll(AMT_ALL)){ f.append(t.data.slice(at, m.index)); const s = el("span", { className:"amt" }); s.appendChild(el("i")).textContent = m[0]; f.append(s); at = m.index + m[0].length; }
+  f.append(t.data.slice(at)); t.replaceWith(f);
+}
+const eyeSvg = () => svgI(priv ? '<path d="M3 3l14 14M8 5.2A8 8 0 0110 5c4.5 0 7.5 5 7.5 5a13 13 0 01-2.3 2.8M5.2 6.6A13 13 0 002.5 10S5.500 15 10 15a7.500 7.500 0 003.200-.7M8.300 8.300a2.400 2.400 0 003.400 3.400"/>' : '<path d="M2.500 10S5.500 5 10 5s7.500 5 7.500 5-3 5-7.500 5-7.500-5-7.500-5z"/><circle cx="10" cy="10" r="2.400"/>');
+const privTip = () => priv ? "Soukromí zapnuté – ukázat částky (P)" : "Soukromí – skrýt částky (P)";
+function privApply(){
+  document.documentElement.classList.toggle("priv", priv);
+  if (priv){ privScan(document.body); privObs.observe(document.body, { childList:true, subtree:true, characterData:true }); } else privObs.disconnect();
+  document.querySelectorAll(".privBtn").forEach(b => { b.innerHTML = eyeSvg() + (b.dataset.l ? ` ${priv ? "Ukázat částky" : "Skrýt částky"}` : ""); b.title = privTip(); b.classList.toggle("on", priv); });
+}
+function privToggle(){ priv = !priv; store.set("priv", priv); privApply(); toast(priv ? "Částky a počty kusů jsou skryté." : "Částky jsou zase vidět.", 2500); }
+css.textContent += `
+  .amt i { font-style:normal; }
+  .priv .amt { white-space:nowrap; user-select:none; -webkit-user-select:none; } .priv .amt i { display:none; }
+  .priv .amt::after { content:"88 888"; filter:blur(6px); opacity:.85; }
+  .priv .amtI:not(:focus) { color:transparent !important; text-shadow:0 0 9px #d6d9e0; } .priv .amtI:not(:focus)::placeholder { text-shadow:none; }
+  .privBtn svg { width:17px; height:17px; vertical-align:-4px; } .btn.privBtn svg { width:18px; height:18px; vertical-align:middle; }
+`;
+(() => { const b = el("button", { className:"btn privBtn" }); b.onclick = privToggle; syncBtn.parentNode.insertBefore(b, syncBtn); })();
+document.addEventListener("click", e => { const b = e.target.closest(".xbtn.privBtn"); if (b) privToggle(); });
+HOOKS.moreSheet.push(g => chip(g, eyeSvg() + `<small>${priv ? "Ukázat částky" : "Skrýt částky"}</small>`, priv, () => { closeSheet(); privToggle(); }));
+addEventListener("keydown", e => { if (e.code !== "KeyP" || e.ctrlKey || e.metaKey || e.altKey || e.shiftKey || e.repeat || e.target.matches("input, select, textarea")) return; e.preventDefault(); privToggle(); });
+privApply();
 
 // First refresh so portfolio FX and alert symbols are fetched
 loadQuotes();
