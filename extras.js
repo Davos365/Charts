@@ -641,12 +641,13 @@ HOOKS.moreSheet.push(g => chip(g, svgI(SYMI.compare) + "<small>Výkonnost</small
 // =====================================================================
 // 2) EARNINGS – next/last results in the card, next date in the chart
 // =====================================================================
+const dayDiff = ts => Math.round((new Date(ts * 1000).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5); // calendar days from today
 const dfmt = ts => new Date(ts * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric", year:"numeric" });
 HOOKS.infoExtra.push(q => {
   if (!q || !q.earnings_release_next_date) return "";
-  const days = Math.ceil((q.earnings_release_next_date * 1000 - Date.now()) / 864e5);
+  const days = dayDiff(q.earnings_release_next_date);
   const soon = days >= 0 && days <= 7;
-  return `<div class="xpos" style="${soon ? "border-color:#e0b84a" : ""}">📅 Výsledky: <b>${dfmt(q.earnings_release_next_date)}</b> (${days >= 0 ? "za " + days + " " + (days === 1 ? "den" : days < 5 ? "dny" : "dní") : "proběhly"})${q.earnings_release_date ? `<br><span style="color:var(--muted)">Minule: ${dfmt(q.earnings_release_date)}</span>` : ""}</div>`;
+  return `<div class="xpos" style="${soon ? "border-color:#e0b84a" : ""}">📅 Výsledky: <b>${dfmt(q.earnings_release_next_date)}</b> (${days > 1 ? "za " + days + (days < 5 ? " dny" : " dní") : days === 1 ? "zítra" : days === 0 ? "dnes" : "proběhly"})${q.earnings_release_date ? `<br><span style="color:var(--muted)">Minule: ${dfmt(q.earnings_release_date)}</span>` : ""}</div>`;
 });
 // Price reaction to past results (daily candles). TradingView gives only the latest release date, so for older
 // quarters the reaction day is the highest-volume day around each ~91-day step back (an estimate).
@@ -727,7 +728,7 @@ function openCompare(){
       <div class="xrow"><input id="ci" placeholder="např. NASDAQ:QQQ" style="flex:1;min-width:0;text-transform:uppercase" autocapitalize="characters"><button class="primary" id="ca">Přidat</button></div>
       <div class="xrow">${["NASDAQ:QQQ","AMEX:SPY","NASDAQ:SMH","AMEX:IWM"].map(s => `<button class="xbtn" data-q="${s}">${symOf(s)[1]}</button>`).join("")}</div>
       <h4>V grafu</h4><div id="cl">${compares.length ? compares.map((s, k) => `<div class="xrow"><span style="color:${CMP_COL[k % CMP_COL.length]};font-weight:600;flex:1">${esc(s)}</span><button class="xbtn danger" data-r="${k}">Odebrat</button></div>`).join("") : '<p class="xnote">Nic.</p>'}</div>`;
-    const add = v => { v = (v || "").trim().toUpperCase(); if (!v) return; if (!v.includes(":")) v = list.find(x => x.endsWith(":" + v)) || ("NASDAQ:" + v); if (!compares.includes(v)){ compares.push(v); store.set("compares", compares); drawChart(); } re(); };
+    const add = async raw => { if (!(raw || "").trim()) return; const v = await symFull(raw); if (!v) return toast(`${esc(raw.trim().toUpperCase())} jsem nenašel.`, 4000); if (!compares.includes(v)){ compares.push(v); store.set("compares", compares); drawChart(); } re(); };
     b.querySelector("#ca").onclick = () => add(b.querySelector("#ci").value);
     b.querySelector("#ci").onkeydown = e => { if (e.key === "Enter") add(e.target.value); };
     b.querySelectorAll("[data-q]").forEach(x => x.onclick = () => add(x.dataset.q));
@@ -774,6 +775,17 @@ const inZone = (z, px) => px >= z[0] && px <= z[1];
 // Re-arm: outside the zone → wait for entry, inside → wait for exit
 const armZone = (a, z, px) => { a.dir = px != null && inZone(z, px) ? "out" : "in"; };
 const zoneTxt = (a, z) => `${a.dir === "in" ? "vstup do zóny" : "opuštění zóny"} ${z ? fmt(z[0]) + " – " + fmt(z[1]) : "–"}`;
+// "4 900,5", "4,900.50" and "4900.5" are the same price; when a comma could mean both, the reading closer to the market price wins
+function numIn(v, near){
+  const s = String(v || "").replace(/\s/g, ""), c = [s.replace(/,/g, ""), s.replace(/\./g, "").replace(",", "."), s.replace(",", ".")].filter(x => /^\d*\.?\d+$/.test(x)).map(Number).filter(x => x > 0);
+  if (!c.length) return null; return near > 0 ? c.sort((a, b) => Math.abs(Math.log(a / near)) - Math.abs(Math.log(b / near)))[0] : c[c.length - 1];
+}
+// "KO" → "NYSE:KO" (your lists first, then TradingView); null = not found
+async function symFull(v){
+  v = String(v || "").trim().toUpperCase(); if (!v || v.includes(":")) return v || null;
+  const own = list.find(x => x.endsWith(":" + v)); if (own) return own;
+  try { return (await resolveTickers([{ ticker: v, cur: "" }]))[v] || null; } catch { return null; }
+}
 function addAlert(a){
   const q = quotes[a.sym];
   if (a.kind === "zone"){
@@ -833,8 +845,8 @@ function checkAlerts(){
 // checkAlerts runs from section 24 (only when the server is not doing it)
 HOOKS.extraTickers.push(() => alerts.filter(a => a.active).map(a => a.sym));
 HOOKS.itemMenu.push((p, full) => popBtn(p, "🔔 Alert na cenu…", () => {
-  const q = quotes[full], v = prompt(`Alert pro ${symOf(full)[1]} – při jaké ceně?`, q && q.close != null ? fmtP(q, q.close) : "");
-  const price = parseFloat(String(v || "").replace(",", ".").replace(/\s/g, "")); if (price > 0) addAlert({ sym: full, kind:"price", price });
+  const q = quotes[full], v = prompt(`Alert pro ${symOf(full)[1]} – při jaké ceně?`, q && q.close != null ? String(+q.close.toFixed(4)).replace(".", ",") : "");
+  const price = numIn(v, q && q.close); if (price > 0) addAlert({ sym: full, kind:"price", price });
 }));
 // Bell button in the selected-drawing bar for line drawings
 const bell = el("button", { className:"btn", title:"Alert, když cena protne tuto čáru" }, "🔔");
@@ -898,8 +910,10 @@ function openAlerts(){
         <td>${!a.active ? `<button class="xbtn" data-re="${a.id}">Znovu</button> ` : ""}<button class="xbtn danger" data-del="${a.id}">×</button></td></tr>`; }).join("") || '<tr><td colspan="4" class="xnote">Žádné alerty.</td></tr>'}
       </tbody></table>`;
     pushBox(b.querySelector("#pxBox"), re);
-    b.querySelector("#aa").onclick = () => { let s = b.querySelector("#as").value.trim().toUpperCase(); if (!s.includes(":")) s = list.find(x => x.endsWith(":" + s)) || s;
+    b.querySelector("#aa").onclick = async () => { const raw = b.querySelector("#as").value;
       const price = parseFloat(b.querySelector("#ap").value); if (!(price > 0)) return alert("Zadej cenu.");
+      const s = await symFull(raw); if (!s) return toast(`${esc(raw.trim().toUpperCase())} jsem nenašel. Zkus to i s burzou, např. NASDAQ:MSFT.`, 4000);
+      if (!quotes[s]){ list.includes(s) || await scan([s], ["close"]).then(x => { if (x[s]) quotes[s] = { close: x[s].close }; }).catch(() => {}); } // the price decides whether it waits above or below
       addAlert({ sym:s, kind:"price", price, note: b.querySelector("#an").value.trim() }); loadQuotes(); re(); };
     const pb = b.querySelector("#aperm"); if (pb) pb.onclick = async () => { await askNotify(); re(); };
     b.querySelectorAll("[data-del]").forEach(x => x.onclick = () => { alerts = alerts.filter(a => String(a.id) !== x.dataset.del); saveAlerts(); re(); });
@@ -963,7 +977,7 @@ function buildMini(cfg, k){
   head.innerHTML = `<input value="${cfg.sym === "=" ? "= hlavní" : esc(symOf(cfg.sym)[1])}" title="Symbol (= hlavní = stejný jako velký graf)"><select>${TF.map(([v, l]) => `<option value="${v}" ${v === cfg.tf ? "selected" : ""}>${l}</option>`).join("")}</select><button title="Otevřít ve velkém grafu">⤢</button>`;
   box.append(cbox, msg, head); miniBox.appendChild(box);
   const [inp, selTf, big] = head.children;
-  inp.onchange = () => { let v = inp.value.trim().toUpperCase(); if (!v || v.startsWith("=")) v = "="; else if (!v.includes(":")) v = list.find(x => x.endsWith(":" + v)) || ("NASDAQ:" + v); minis[k].sym = v; store.set("minis", minis); applyLayout(); };
+  inp.onchange = async () => { let v = inp.value.trim().toUpperCase(); v = !v || v.startsWith("=") ? "=" : await symFull(v) || "NASDAQ:" + v; minis[k].sym = v; store.set("minis", minis); applyLayout(); };
   selTf.onchange = () => { minis[k].tf = selTf.value; store.set("minis", minis); applyLayout(); };
   big.onclick = () => { const s = cfg.sym === "=" ? current : cfg.sym; if (cfg.tf !== interval){ interval = cfg.tf; save(); renderTf(); } select(s); };
   const m = { cfg, box, cbox, msg, chart:null };
@@ -1541,13 +1555,13 @@ function openCalendar(){
     if (Object.keys(sums).length) b.innerHTML += `<div class="xsum">${Object.entries(sums).map(([n, v]) => `<div><small style="color:${pfColor(n)}">${esc(n)} – výplaty do 30 dní</small><b>${czk(v)}</b></div>`).join("")}</div>`;
     if (!ev.length) b.innerHTML += `<p class="xnote">Žádné nadcházející události${Object.keys(fund).length ? "" : " (data se načítají…)"}.</p>`;
     let lastWeek = "";
-    const tbl = el("table", { className:"xt" }); let body = "";
+    const tbl = el("table", { className:"xt calT" }); let body = "";
     for (const e of ev){
       const d = new Date(e.t * 1000), wk = (() => { const m = new Date(d); m.setDate(m.getDate() - ((m.getDay() + 6) % 7)); return m.toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" }); })();
       if (wk !== lastWeek){ body += `<tr><td colspan="4" style="color:var(--muted);font-size:11px;text-transform:uppercase;padding-top:12px">Týden od ${wk}</td></tr>`; lastWeek = wk; }
-      const days = Math.ceil((e.t * 1000 - Date.now()) / 864e5), per = e.kind === "earn" ? [] : divPerPf(e.s, e.amt, e.cur, names);
+      const days = dayDiff(e.t), per = e.kind === "earn" ? [] : divPerPf(e.s, e.amt, e.cur, names);
       body += `<tr class="click" data-s="${esc(e.s)}"><td><b>${esc(symOf(e.s)[1])}</b>${e.held ? " 💼" : ""}</td><td>${EV_TXT[e.kind].split(" (")[0]}</td>
-        <td>${d.toLocaleDateString("cs-CZ", { weekday:"short", day:"numeric", month:"numeric" })} <small style="color:var(--muted)">${days <= 0 ? "dnes" : days === 1 ? "zítra" : "za " + days + " d"}</small></td>
+        <td>${d.toLocaleDateString("cs-CZ", { weekday:"short", day:"numeric", month:"numeric" })} <small style="color:var(--muted)">${days < 0 ? "včera" : !days ? "dnes" : days === 1 ? "zítra" : "za " + days + " d"}</small></td>
         <td>${e.amt ? fmt(e.amt, 3) + " " + esc(e.cur || "") + " / akcie" : ""}${per.length ? `<br><small>${pfAmts(per)}</small>` : ""}</td></tr>`;
     }
     if (body){ tbl.innerHTML = `<thead><tr><th>Akcie</th><th>Událost</th><th>Kdy</th><th>Dividenda · podle portfolií</th></tr></thead><tbody>${body}</tbody>`; b.appendChild(tbl); }
@@ -1662,7 +1676,8 @@ renderList();
 // 17) BAR REPLAY – replay the chart candle by candle from a chosen point
 // =====================================================================
 const rp = { on:false, picking:false, full:null, idx:0, timer:null, speed:1 };
-HOOKS.blockReload = () => rp.on;
+// Another time frame ends the replay: its candles do not belong to the new chart
+HOOKS.blockReload = () => { if ((rp.on || rp.picking) && rp.tf !== interval){ rpPause(); rp.on = rp.picking = false; rp.full = null; rpBar.classList.remove("show"); $("hintBar").classList.remove("show"); } return rp.on; };
 const rpBar = el("div", { id:"rpBar" });
 rpBar.innerHTML = `<button id="rpBack" title="O svíčku zpět">⏮</button><button id="rpPlay" title="Přehrát / pauza">▶</button><button id="rpStep" title="O svíčku dál">⏭</button>
   <select id="rpSpeed" title="Rychlost">${[1,2,5,10].map(s => `<option value="${s}">${s}×</option>`).join("")}</select><span class="d" id="rpDate"></span>
@@ -1676,7 +1691,7 @@ function rpPause(){ clearInterval(rp.timer); rp.timer = null; $("rpPlay").textCo
 function rpStep(d){ const n = Math.max(20, Math.min(rp.full.length - 1, rp.idx + d)); if (n === rp.idx){ rpPause(); return; } rp.idx = n; rpShow(); if (rp.idx >= rp.full.length - 1) rpPause(); }
 function rpStart(){
   if (!chart || !bars.length){ toast("Replay potřebuje vlastní graf (s klíčem Twelve Data).", 4000); return; }
-  rp.full = rp.full || bars.slice(); rp.picking = true;
+  rp.full = rp.full || bars.slice(); rp.picking = true; rp.tf = interval;
   $("hintBar").textContent = "Replay: klikni do grafu, odkud se má začít · Esc = zrušit"; $("hintBar").classList.add("show");
 }
 function rpExit(){ rpPause(); rp.on = false; rp.picking = false; if (rp.full){ bars = rp.full; rp.full = null; drawChart(); } rpBar.classList.remove("show"); $("hintBar").classList.remove("show"); }
@@ -1726,7 +1741,7 @@ function openNotes(sym){
       <textarea id="nT" rows="7" style="width:100%;box-sizing:border-box;resize:vertical;font:inherit;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:6px;padding:8px">${esc(n.t || "")}</textarea>
       <div class="xrow" style="margin-top:10px"><label>🎯 Koupit při ceně ≤ <input id="nB" type="number" step="any" value="${n.buy || ""}" style="width:110px"></label>
         <label>🏁 Prodat při ceně ≥ <input id="nS" type="number" step="any" value="${n.sell || ""}" style="width:110px"></label></div>
-      <p class="xnote">Cílové ceny se ukážou v grafu jako čáry a když na ně cena dojde, přijde upozornění (jednou denně, u otevřené aplikace). Aktuální cena: <b>${fmt((quotes[sym] || {}).close)}</b></p>
+      <p class="xnote">Cílové ceny se ukážou v grafu jako čáry a když na ně cena dojde, přijde upozornění (se zapnutými oznámeními v Alertech i při zavřené aplikaci). Aktuální cena: <b>${fmt((quotes[sym] || {}).close)}</b></p>
       <div class="xrow"><button class="primary" id="nOk">Uložit</button>${notes[sym] ? `<button class="xbtn danger" id="nDel">Smazat</button>` : ""}</div>`;
     b.querySelector("#nOk").onclick = () => {
       const t = b.querySelector("#nT").value.trim(), buy = +b.querySelector("#nB").value || null, sell = +b.querySelector("#nS").value || null;
@@ -1749,7 +1764,7 @@ HOOKS.overlay.push((W, H) => {
 });
 // A crossed price level is announced once – ever, on any device. Again only after the level itself changes
 // (your new target, newly imported thesis). Several at once = one message.
-function tellOnce(hits, icon, many){
+function tellOnce(hits, icon, many, quiet){
   if (!syncReady) return; // first learn what the other device has already shown
   const told = store.get("noteTold", {}), news = []; let ch = false;
   for (const h of hits){
@@ -1758,6 +1773,7 @@ function tellOnce(hits, icon, many){
     told[key] = v; ch = true; if (!old) news.push(h);
   }
   if (ch) store.set("noteTold", told);
+  if (quiet) return; // the server sends these itself
   if (news.length === 1) notify(`${icon} ${symOf(news[0].s)[1]} ${news[0].msg}`, news[0].body || "");
   else if (news.length) notify(`${icon} ${many}: ${news.length}`, news.map(h => `${symOf(h.s)[1]} ${h.short}`).join(" · "));
 }
@@ -1769,7 +1785,7 @@ HOOKS.afterQuotes.push(() => {
     if (n.buy && px <= n.buy) hits.push({ s, k:"buy", lim: n.buy, body, msg:`je na tvé nákupní ceně: ${fmt(px)} ≤ ${fmt(n.buy)}`, short:`nákup ≤ ${fmt(n.buy)}` });
     if (n.sell && px >= n.sell) hits.push({ s, k:"sell", lim: n.sell, body, msg:`dosáhla prodejního cíle: ${fmt(px)} ≥ ${fmt(n.sell)}`, short:`prodej ≥ ${fmt(n.sell)}` });
   }
-  tellOnce(hits, "🎯", "Dosažené cílové ceny");
+  tellOnce(hits, "🎯", "Dosažené cílové ceny", pushUp && srvOk());
 });
 
 // ---- Theses from the Stocktracker sheet "Teze" (imported with the .xlsx; kept separate from your own note) ----
@@ -1942,6 +1958,7 @@ document.addEventListener("visibilitychange", () => { if (!document.hidden) load
 function daySummary(test){
   const { dow, min } = nyNow();
   if (!test && (dow < 1 || dow > 5 || min < 965)) return; // weekdays from 16:05 New York (22:05 here)
+  if (!test && pushOn() && pushUp && mktSet().close && (!srv.tried || srv.day)) return; // the server sends it, even with the app closed
   const day = nyDate(); if (!test && store.get("daySumTold", "") === day) return;
   const syms = heldSyms(); if (!syms.length || !usdczk()) return;
   if (syms.some(s => !quotes[s] || quotes[s].close == null)) return; // wait until every price is in
@@ -2032,10 +2049,10 @@ async function story(id){
 // Machine translation EN → CS (Google). Several texts in one request, separated by new lines.
 async function trMany(arr){
   if (!newsCs) return arr;
-  const need = [...new Set(arr.filter(t => t && !(t in trCache)))];
+  const need = [...new Set(arr.filter(Boolean).map(t => t.replace(/\n/g, " ")))].filter(t => !(t in trCache));
   for (let i = 0; i < need.length; ){
     const chunk = []; let len = 0;
-    while (i < need.length && (len + need[i].length < 1500 || !chunk.length)){ chunk.push(need[i].replace(/\n/g, " ")); len += need[i].length; i++; }
+    while (i < need.length && (len + need[i].length < 1500 || !chunk.length)){ chunk.push(need[i]); len += need[i].length; i++; }
     try {
       const j = await (await fetch("https://translate.googleapis.com/translate_a/single?client=gtx&sl=en&tl=cs&dt=t&q=" + encodeURIComponent(chunk.join("\n")))).json();
       const out = j[0].map(x => x[0]).join("").split("\n").map(s => s.trim()).filter(Boolean);
@@ -2047,7 +2064,7 @@ async function trMany(arr){
 }
 const ago = ts => { const m = Math.round((Date.now() / 1000 - ts) / 60);
   return m < 60 ? `před ${Math.max(1, m)} min` : m < 24 * 60 ? `před ${Math.round(m / 60)} h` : new Date(ts * 1000).toLocaleDateString("cs-CZ", { day:"numeric", month:"numeric" }); };
-const storyUrl = it => it.link || "https://www.tradingview.com" + (it.storyPath || "/news/");
+const storyUrl = it => (/^https?:/i.test(it.link || "") && it.link) || "https://www.tradingview.com" + (it.storyPath || "/news/");
 function newsLi(it, title, open){
   const src = it.source || (it.provider && it.provider.name) || "";
   return `<li><div class="h" data-nid="${esc(it.id)}">${it.pay ? '<span title="Celý článek je placený">🔒 </span>' : ""}${esc(title)}</div><div class="m">${ago(it.published)}${src ? " · " + esc(src) : ""}</div>
@@ -2397,6 +2414,7 @@ css.textContent += `
   @media (max-width:760px){
     #toasts { left:12px; right:12px; bottom:auto; top:calc(var(--st) + 8px); } .toast { max-width:none; }
     .ntabs { display:flex; flex-wrap:wrap; }
+    .calT { font-size:12.5px; } .calT th, .calT td { white-space:normal; padding-left:4px; padding-right:4px; } .calT th:nth-child(2), .calT td:nth-child(2) { text-align:left; } .calT td .amt, .calT td b { white-space:nowrap; } /* fits the screen instead of scrolling sideways */
     .xt th:first-child, .xt td:first-child { position:sticky; left:0; background:#0b0d12; z-index:1; }
   }
 `;
@@ -2430,12 +2448,16 @@ function pushPayload(){
     } else o.lvl = a.price;
     out.push(o);
   }
+  // Target prices from the notes are watched the same way
+  for (const [s, n] of Object.entries(notes)) for (const [k, dir, txt] of [["buy", "below", "tvoje cena pro nákup"], ["sell", "above", "tvoje cena pro prodej"]]){
+    const v = n[k], px = (quotes[s] || {}).close; if (v > 0 && px > 0) out.push({ id:"n:" + s + ":" + k, at:v, sym:s, name:symOf(s)[1], kind:"price", dir, note:txt, fired: dir === "above" ? px >= v : px <= v, hit:0, lvl:v });
+  }
   const mk = mktSet(), syms = [...new Set(mk.scope === "all" ? [...heldSyms(), ...allItems()] : heldSyms())].filter(s => US_EX.test(symOf(s)[0])).sort();
   // Weights for "whose stock it is" and for the size limits: only names, weights and today's price, never amounts
   const pf = pfNames().map(n => { const x = pfWeights(n); return x ? { n, ...limOf(n), h: Object.keys(x.w).filter(s => US_EX.test(symOf(s)[0])).map(s => [s, +x.w[s].toFixed(3), quotes[s].close, (targets[n] || {})[s] || 0]) } : null; }).filter(Boolean);
   return { alerts: out, macro: store.get("pushMacro", { morning:true, result:true }), mkt: { ...mk, watch: syms.map(s => [s, symOf(s)[1]]), pf } };
 }
-const mktSet = () => ({ moves:true, results:true, open:true, thr:5, scope:"held", ...store.get("pushMkt", {}) }); // big moves, results, pre-open summary
+const mktSet = () => ({ moves:true, results:true, open:true, close:true, thr:5, scope:"held", ...store.get("pushMkt", {}) }); // big moves, results, pre-open summary
 // Compare without the state (dir/fired/hit) – that belongs to the server
 // Weights move with every price – the server recalculates them itself, so only a changed position, target or limit is sent again
 const pushSig = p => JSON.stringify([p.alerts.map(({ dir, fired, hit, ...x }) => x), p.macro, { ...p.mkt, pf: pfNames().map(n => [n, limOf(n), targets[n] || 0, Object.entries(portfolios[n]).map(([s, h]) => [s, h.qty])]) }]);
@@ -2453,7 +2475,7 @@ async function pushPull(){
   if (!pushOn() || Date.now() - srv.tried < 50e3) return;
   srv.tried = Date.now();
   try {
-    const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, names: s.names, alerts: s.alerts, lim: !!s.lim }; pushErr = ""; if (s.devices) keyWorks();
+    const s = await pushApi("/push/state"); srv = { ...srv, run: s.run || 0, missing: s.missing || [], devices: s.devices, names: s.names, alerts: s.alerts, lim: !!s.lim, day: !!s.day }; pushErr = ""; if (s.devices) keyWorks();
     if (s.mkt === false && Date.now() - (pushPull.mk || 0) > 5 * 60e3){ pushPull.mk = Date.now(); pushSend(true); } // the Worker was just updated: give it the settings the old code did not keep
     let ch = false;
     for (const a of alerts){
@@ -2536,18 +2558,19 @@ async function pushBox(box, relist){
   const m = store.get("pushMacro", { morning:true, result:true }), waiting = pushOn() && srv.alerts > 0 && pushSent && Date.now() - pushSent.t > 6 * 60e3 && Date.now() - srv.run > 45 * 60e3;
   draw(`${sub ? `✅ Na tomto zařízení zapnuto${srv.devices > 1 ? ` (celkem zařízení: ${srv.devices})` : ""}.` : "Server hlídá ceny každé 2 minuty a pošle oznámení, i když je aplikace zavřená. Zapni zvlášť na mobilu i na počítači."}
     ${srv.names && srv.names.length ? `<br><small style="color:var(--muted)">Přihlášená zařízení: ${srv.names.map(esc).join(", ")}</small>` : ""}
-    ${srv.run && pushOn() ? `<br><small style="color:var(--muted)">Server hlídá ${srv.alerts} alertů, poslední záznam ${new Date(srv.run).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })}</small>` : ""}
+    ${srv.run && pushOn() ? `<br><small style="color:var(--muted)">Server hlídá ${srv.alerts} cen (alerty a cílové ceny z poznámek), poslední záznam ${new Date(srv.run).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })}</small>` : ""}
     ${waiting ? `<br><span style="color:${DN}">⚠️ Server ceny nekontroluje – zkontroluj ve Workeru Cron Trigger */2 * * * *.</span>` : ""}
     ${pushErr && pushOn() ? `<br><span style="color:${DN}">⚠️ ${esc(pushErr)}</span>` : ""}
     ${srv.missing.length && pushOn() ? `<br><small style="color:var(--muted)">Bez ceny na serveru: ${srv.missing.map(s => esc(symOf(s)[1])).join(", ")}</small>` : ""}
     <div class="xrow" style="margin:8px 0 4px">${sub ? '<button class="xbtn" id="pxTest">Poslat zkušební</button><button class="xbtn" id="pxOff">Vypnout tady</button>' : '<button class="primary" id="pxOn">Zapnout na tomto zařízení</button>'}</div>
     ${pushOn() ? `<label style="display:block;margin-top:6px"><input type="checkbox" id="pxM" ${m.morning ? "checked" : ""}> Ráno přehled, jaká makrodata dnes vyjdou</label>
     <label style="display:block;margin-top:4px"><input type="checkbox" id="pxR" ${m.result ? "checked" : ""}> Výsledek hned po zveřejnění (inflace, sazby, zaměstnanost…)</label>` : ""}
-    ${pushOn() && (ver === 3 || ver === 4) ? `<div style="margin-top:8px">🆕 Je tu nový kód pro Worker: v oznámení bude, čí akcie to je, a server bude hlídat i velikost pozic. <button class="xbtn" id="pxCopy">Kopírovat nový kód</button></div>` : ""}
+    ${pushOn() && ver >= 3 && ver < 6 ? `<div style="margin-top:8px">🆕 Je tu nový kód pro Worker: ${ver < 5 ? "v oznámení bude, čí akcie to je, server bude hlídat i velikost pozic a" : "server"} po zavření trhu pošle, jak dopadla tvoje portfolia. <button class="xbtn" id="pxCopy">Kopírovat nový kód</button></div>` : ""}
     ${pushOn() ? (ver >= 3 ? `<div class="heatH">Moje akcie (americké)</div>
     <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="moves" ${k.moves ? "checked" : ""}> Velký pohyb o <select data-mk="thr" style="padding:2px 4px;font-size:13px">${[3, 5, 7, 10].map(n => `<option ${n === +k.thr ? "selected" : ""}>${n}</option>`).join("")}</select> % a víc, i s důvodem</label>
     <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="results" ${k.results ? "checked" : ""}> Výsledky firem hned po zveřejnění</label>
     <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="open" ${k.open ? "checked" : ""}> Souhrn půl hodiny před otevřením trhu</label>
+    <label style="display:block;margin-top:4px"><input type="checkbox" data-mk="close" ${k.close ? "checked" : ""}> Po zavření trhu: jak dopadla portfolia (v %)</label>
     <label style="display:block;margin-top:4px">Hlídat <select data-mk="scope" style="padding:2px 4px;font-size:13px"><option value="held" ${k.scope === "held" ? "selected" : ""}>jen akcie v portfoliu</option><option value="all" ${k.scope === "all" ? "selected" : ""}>portfolio i všechny seznamy</option></select></label>`
     : `<div style="margin-top:10px">🆕 <b>Velké pohyby a výsledky firem</b> začnou chodit, až do Workeru vložíš nový kód: Cloudflare → charts-news → <b>Edit code</b>, smaž starý, vlož nový, <b>Deploy</b>. <button class="xbtn" id="pxCopy">Kopírovat nový kód</button></div>`) : ""}
     <span id="pxMsg"></span>`);
@@ -2592,7 +2615,7 @@ async function macroBox(box){
     const day = t => new Date(t).toLocaleDateString("cs-CZ", { weekday:"short", day:"numeric", month:"numeric" }), today = day(Date.now());
     const ev = macroC.ev, first = ev.filter(e => e.t > Date.now() - 864e5 && e.t < Date.now() + 7 * 864e5);
     const row = e => `<tr${e.t < Date.now() ? ' style="opacity:.75"' : ""}><td>${day(e.t) === today ? "<b>dnes</b>" : day(e.t)} ${new Date(e.t).toLocaleTimeString("cs-CZ", { hour:"numeric", minute:"2-digit" })}</td><td>${flag[e.cc] || ""} ${esc(e.name)}</td><td><b>${v(e, e.act)}</b></td><td>${v(e, e.fc)}</td><td>${v(e, e.prev)}</td></tr>`;
-    box.innerHTML = `<details class="more" open><summary>Makrodata (7 dní)</summary>${first.length ? `<table class="xt"><thead><tr><th>Kdy</th><th>Údaj</th><th>Výsledek</th><th>Čeká se</th><th>Minule</th></tr></thead><tbody>${first.map(row).join("")}</tbody></table>` : '<p class="xnote">Žádná důležitá data.</p>'}</details><div class="heatH">Výsledky a dividendy</div>`;
+    box.innerHTML = `<details class="more" open><summary>Makrodata (7 dní)</summary>${first.length ? `<table class="xt calT"><thead><tr><th>Kdy</th><th>Údaj</th><th>Výsledek</th><th>Čeká se</th><th>Minule</th></tr></thead><tbody>${first.map(row).join("")}</tbody></table>` : '<p class="xnote">Žádná důležitá data.</p>'}</details><div class="heatH">Výsledky a dividendy</div>`;
   } catch (e) { macroC.at = 0; box.innerHTML = `<p class="xnote">${e.message === "old" ? "Makrodata tu budou, až do Cloudflare Workeru vložíš nový kód (okno Alerty → Oznámení při zavřené aplikaci)." : "Makrodata se nepodařilo načíst."}</p>`; }
 }
 

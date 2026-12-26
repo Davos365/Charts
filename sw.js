@@ -1,10 +1,10 @@
 // Keeps the app shell (page, icons) available so it opens like an installed app.
 // Chart data always comes live from the network.
-const CACHE = "charts-v73";
+const CACHE = "charts-v74";
 const SHELL = ["./", "index.html", "manifest.webmanifest", "icons/icon-192.png", "icons/icon-512.png", "icons/icon-180.png", "icons/favicon-16.png", "icons/favicon-32.png", "icons/favicon-48.png", "extras.js"];
 
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL)));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: "reload" })))));
   self.skipWaiting();
 });
 
@@ -20,10 +20,9 @@ self.addEventListener("fetch", e => {
   // so a new version shows on the next open instead of after the browser cache expires.
   e.respondWith(
     fetch(e.request, { cache: "no-cache" }).then(r => {
-      const copy = r.clone();
-      caches.open(CACHE).then(c => c.put(e.request, copy));
+      if (r.ok && e.request.method === "GET"){ const copy = r.clone(); caches.open(CACHE).then(c => c.put(e.request, copy)); } // never keep an error page
       return r;
-    }).catch(() => caches.match(e.request))
+    }).catch(async () => await caches.match(e.request, { ignoreSearch: true }) || (e.request.mode === "navigate" ? caches.match("index.html") : Response.error()))
   );
 });
 

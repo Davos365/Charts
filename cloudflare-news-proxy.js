@@ -50,7 +50,7 @@ const putJ = (env, k, v) => env.DATA.put(k, JSON.stringify(v));
 async function api(path, req, env, json) {
   if (path === "/macro") return json({ events: await macroEvents(Date.now() - 864e5, Date.now() + 14 * 864e5) });
   if (!env.DATA) return json({ error: "no-kv" }, 501); // the KV namespace is not bound yet
-  if (path === "/push/info") return json({ v: 5, vapid: (await vapidKeys(env)).pub });
+  if (path === "/push/info") return json({ v: 6, vapid: (await vapidKeys(env)).pub });
 
   // The key is made by the app and synced only between your devices. The first device that registers sets it.
   const key = req.headers.get("X-Key") || "";
@@ -58,7 +58,7 @@ async function api(path, req, env, json) {
   const hash = b64(new Uint8Array(await crypto.subtle.digest("SHA-256", utf(key)))), known = await env.DATA.get("auth");
   if (known && known !== hash) return json({ error: "key" }, 401);
 
-  if (path === "/push/state") { const cfg = await getJ(env, "cfg", { alerts: [] }), subs = await getJ(env, "subs", []); return json({ ...(await getJ(env, "state", { a: {} })), devices: subs.length, names: subs.map(s => s.name), alerts: cfg.alerts.length, mkt: !!cfg.mkt, lim: !!(cfg.mkt && cfg.mkt.pf) }); }
+  if (path === "/push/state") { const cfg = await getJ(env, "cfg", { alerts: [] }), subs = await getJ(env, "subs", []); return json({ ...(await getJ(env, "state", { a: {} })), devices: subs.length, names: subs.map(s => s.name), alerts: cfg.alerts.length, mkt: !!cfg.mkt, lim: !!(cfg.mkt && cfg.mkt.pf), day: !!(cfg.mkt && cfg.mkt.pf) }); }
   if (req.method !== "POST") return json({ error: "method" }, 405);
   const text = await req.text(); if (text.length > 200000) return json({ error: "size" }, 413);
   const body = JSON.parse(text || "{}");
@@ -239,14 +239,14 @@ async function whyMove(sym, desc, v) {
   } catch { return {}; }
 }
 async function checkMarket(env, set, now) {
-  const watch = (set.watch || []).filter(x => US.test(x[0])).slice(0, 200); if (!watch.length || !(set.moves || set.results || set.open || (set.pf || []).some(x => x.max > 0 || x.drift > 0))) return [];
+  const watch = (set.watch || []).filter(x => US.test(x[0])).slice(0, 200); if (!watch.length || !(set.moves || set.results || set.open || set.close || (set.pf || []).some(x => x.max > 0 || x.drift > 0))) return [];
   const ny = nyTime(now), p = prague(now);
   if (p.min >= 23 * 60 || p.min < 7 * 60) return []; // quiet night; results from the evening come at 7:00
   const session = ny.work && ny.min >= 420 && ny.min < 1200; // 7:00–20:00 New York
   if (!session && now % 18e5 >= 12e4) return []; // outside of it look only every 30 min (results)
   const r = await fetch("https://scanner.tradingview.com/global/scan", { method: "POST", headers: { "User-Agent": UA, "Content-Type": "application/json" }, body: JSON.stringify({ symbols: { tickers: watch.map(x => x[0]) }, columns: MCOLS }) });
   const names = Object.fromEntries(watch), rows = (await r.json()).data.map(x => ({ sym: x.s, name: names[x.s], ...Object.fromEntries(MCOLS.map((c, i) => [c, x.d[i]])) }));
-  const saved = await getJ(env, "mkt", { mv: {}, fp: {}, open: "" }), before = JSON.stringify(saved), st = { mv: {}, fp: {}, open: saved.open }, out = [];
+  const saved = await getJ(env, "mkt", { mv: {}, fp: {}, open: "" }), before = JSON.stringify(saved), st = { mv: {}, fp: {}, open: saved.open, close: saved.close }, out = [];
   for (const w of watch) { if (saved.fp[w[0]]) st.fp[w[0]] = saved.fp[w[0]]; const m = saved.mv[w[0]]; if (m && m.d.startsWith(ny.day)) st.mv[w[0]] = m; }
   // Portfolios: the app sends weights with the price they were counted at; here they are moved to the current price
   const px = Object.fromEntries(rows.map(q => [q.sym, q.close])), pfs = (set.pf || []).slice(0, 10).map(x => {
@@ -297,6 +297,14 @@ async function checkMarket(env, set, now) {
     const mv = rows.filter(q => q.premarket_change != null && Math.abs(q.premarket_change) >= 1).sort((a, b) => Math.abs(b.premarket_change) - Math.abs(a.premarket_change)).slice(0, 5);
     const er = rows.filter(q => q.earnings_release_next_date && nyTime(q.earnings_release_next_date * 1000).day === ny.day).map(q => q.name);
     out.push({ title: "☀️ Půl hodiny do otevření trhu", tag: "open", go: "today", body: (mv.length ? mv.map(q => `${q.name} ${sgn(q.premarket_change)}`).join(" · ") : "Tvoje akcie jsou před otevřením v klidu.") + (er.length ? `\nDnes výsledky: ${er.join(", ")}` : "") });
+  }
+  // After the close (prices are 15 min late): how each portfolio did; on a holiday no stock is in the after-hours session
+  if (set.close && session && ny.min >= 978 && ny.min < 1035 && st.close !== ny.day && rows.some(q => /^post/.test(q.current_session || ""))) {
+    st.close = ny.day;
+    const ch = Object.fromEntries(rows.filter(q => q.change != null && q.change > -99).map(q => [q.sym, q.change]));
+    const day = pfs.map(x => { const h = x.h.filter(y => ch[y.s] != null), now = h.reduce((a, y) => a + y.w, 0), was = h.reduce((a, y) => a + y.w / (1 + ch[y.s] / 100), 0); return was > 0 ? `${x.n} ${sgn((now / was - 1) * 100)}` : ""; }).filter(Boolean);
+    const own = new Set(pfs.flatMap(x => x.h.map(y => y.s))), by = rows.filter(q => own.has(q.sym) && ch[q.sym] != null).sort((a, b) => b.change - a.change);
+    if (day.length) out.push({ title: "📊 Den na burze", tag: "close", go: "today", body: day.join(" · ") + (by.length > 1 ? `\nNejlepší ${by[0].name} ${sgn(by[0].change)}, nejhorší ${by[by.length - 1].name} ${sgn(by[by.length - 1].change)}` : "") });
   }
   if (JSON.stringify(st) !== before) await putJ(env, "mkt", st);
   return out;
