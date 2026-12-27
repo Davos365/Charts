@@ -29,7 +29,7 @@ css.textContent = `
   .heat button { border:0; border-radius:6px; padding:10px 6px; color:#fff; cursor:pointer; font:inherit; text-align:center; min-height:62px; display:flex; flex-direction:column; justify-content:center; gap:2px; }
   .heat button b { font-size:14px; } .heat button span { font-size:12px; opacity:.95; font-variant-numeric:tabular-nums; }
   .heatH { color:var(--muted); font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.06em; margin:12px 0 6px; }
-  #toasts { position:fixed; right:14px; bottom:14px; z-index:80; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
+  #toasts { inset:auto; margin:0; padding:0; border:0; background:none; color:inherit; overflow:visible; position:fixed; right:14px; bottom:14px; z-index:80; display:flex; flex-direction:column; gap:8px; pointer-events:none; }
   .toast { pointer-events:auto; background:#1e2330; border:1px solid #e0b84a; color:var(--text); border-radius:8px; padding:10px 14px; box-shadow:0 8px 24px #000b; max-width:320px; font-size:13px; }
   .toast b { color:#e0b84a; }
   #minis { position:absolute; top:0; right:0; bottom:0; display:none; flex-direction:column; gap:1px; background:var(--line); }
@@ -48,21 +48,29 @@ css.textContent = `
   kbd { background:var(--bg); border:1px solid var(--line); border-bottom-width:2px; border-radius:4px; padding:1px 6px; font-size:12px; font-family:inherit; }
 `;
 document.head.appendChild(css);
-const toasts = document.createElement("div"); toasts.id = "toasts"; document.body.appendChild(toasts);
-function toast(html, ms = 8000){ const t = document.createElement("div"); t.className = "toast"; t.innerHTML = html; toasts.appendChild(t); t.onclick = () => t.remove(); setTimeout(() => t.remove(), ms); }
+const toasts = document.createElement("div"); toasts.id = "toasts"; toasts.setAttribute("role", "status"); toasts.setAttribute("aria-live", "polite"); toasts.popover = "manual"; document.body.appendChild(toasts);
+function toast(html, ms = 8000){ const t = document.createElement("div"); t.className = "toast"; t.innerHTML = html; toasts.appendChild(t);
+  try { if (toasts.matches(":popover-open")) toasts.hidePopover(); toasts.showPopover(); } catch {} // above an open window too, not hidden behind it
+  t.onclick = () => t.remove(); setTimeout(() => t.remove(), ms); }
 window.toast = toast;
+
+// Clickable rows (not buttons) work with the keyboard too: Tab to the row, Enter opens it
+const ROWS = "tr.click, .tdR[data-go], .tdR[data-dep], .mover .top[data-go]";
+const keyRows = root => root.querySelectorAll(ROWS).forEach(x => { if (x.tabIndex < 0) x.tabIndex = 0; });
+addEventListener("keydown", e => { if (e.key === "Enter" && !e.defaultPrevented && e.target.matches(ROWS + ", #list li")){ e.preventDefault(); e.target.click(); } });
 
 let asPage = false, openPage = null; // phone: dialogs opened from the bottom tabs are pages above the tab bar
 function modal(title, build, wide){
   const d = document.createElement("dialog");
-  d.innerHTML = `<header><h3></h3><button class="x" data-close>×</button></header><div class="body"></div>`;
-  d.querySelector("h3").textContent = title;
+  d.innerHTML = `<header><h3></h3><button class="x" data-close aria-label="Zavřít">×</button></header><div class="body"></div>`;
+  d.querySelector("h3").textContent = title; d.setAttribute("aria-label", title);
   if (wide) d.style.width = "min(920px, 96vw)";
   document.body.appendChild(d);
   d.querySelector("[data-close]").onclick = () => d.close();
   d.addEventListener("click", e => { if (e.target === d) d.close(); });
   d.addEventListener("close", () => d.remove());
   const body = d.querySelector(".body");
+  new MutationObserver(() => keyRows(body)).observe(body, { childList:true, subtree:true });
   const rebuild = () => { body.innerHTML = ""; build(body, rebuild, d); };
   rebuild();
   if (mobile()){ const h = d.querySelector("h3"); h.tabIndex = -1; h.autofocus = true; } // no keyboard popping up
@@ -187,7 +195,7 @@ HOOKS.overlay.push((W, H) => {
 
 // ---- Import from Stocktracker (.xlsx, sheet "Portfolio") – parsed in the browser, nothing is uploaded ----
 let xlsxLib = null;
-const loadXlsx = () => xlsxLib || (xlsxLib = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"; s.onload = () => res(window.XLSX); s.onerror = () => { xlsxLib = null; rej(new Error("knihovnu pro Excel se nepodařilo načíst")); }; document.head.appendChild(s); }));
+const loadXlsx = () => xlsxLib || (xlsxLib = new Promise((res, rej) => { const s = document.createElement("script"); s.src = "https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js"; s.crossOrigin = "anonymous"; s.integrity = "sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT"; s.onload = () => res(window.XLSX); s.onerror = () => { xlsxLib = null; rej(new Error("knihovnu pro Excel se nepodařilo načíst")); }; document.head.appendChild(s); }));
 async function scan(tickers, cols){
   const r = await fetch("https://scanner.tradingview.com/global/scan", { method:"POST", body: JSON.stringify({ symbols:{ tickers }, columns: cols }) });
   const j = await r.json(); const out = {}; (j.data || []).forEach(x => { const o = {}; cols.forEach((c, i) => o[c] = x.d[i]); out[x.s] = o; }); return out;
@@ -784,8 +792,25 @@ function numIn(v, near){
 async function symFull(v){
   v = String(v || "").trim().toUpperCase(); if (!v || v.includes(":")) return v || null;
   const own = list.find(x => x.endsWith(":" + v)); if (own) return own;
-  try { return (await resolveTickers([{ ticker: v, cur: "" }]))[v] || null; } catch { return null; }
+  try {
+    const s = (await resolveTickers([{ ticker: v, cur: "" }]))[v]; if (s) return s;
+    const t = v.replace("/", ""), c = ["TVC", "SP", "FX_IDC", "BINANCE", "HKEX"].map(x => x + ":" + t).concat("BINANCE:" + t + "T"), f = await scan(c, ["description"]); // indices, currencies, crypto (BTCUSD → BTCUSDT)
+    return c.find(x => f[x]) || null;
+  } catch { return null; }
 }
+HOOKS.symFull = symFull;
+// Older versions kept a ticker without its exchange (no price ever came) → find the exchange, keep its place and drawings
+setTimeout(async () => {
+  let ch = false;
+  for (const t of allItems().filter(x => !x.includes(":"))){
+    const s = await symFull(t); if (!s) continue;
+    const dup = allItems().includes(s), sec = sections.find(x => x.items.includes(t)); if (!sec) continue;
+    dup ? sec.items.splice(sec.items.indexOf(t), 1) : sec.items.splice(sec.items.indexOf(t), 1, s);
+    if (!store.get("draw:" + s, []).length && store.get("draw:" + t, []).length) store.set("draw:" + s, store.get("draw:" + t, []));
+    if (current === t) select(s); ch = true;
+  }
+  if (ch){ save(); renderList(); loadQuotes(); }
+}, 6000);
 function addAlert(a){
   const q = quotes[a.sym];
   if (a.kind === "zone"){
@@ -1108,6 +1133,7 @@ const pack = (data, stamps) => ({ app:"muj-graf", v:2, updatedAt: Date.now(), st
 function snapshot(){ const data = {}, st = {}; localKeys().forEach(k => { data[k] = store.get(k, null); st[k] = localTime(k); }); return pack(data, st); }
 const snapFile = () => { const s = snapshot(); ["pushKey", "stKey", "stSrc"].forEach(k => { delete s.data[k]; delete s.stamps[k]; }); return s; }; // a file on the disk carries no keys
 const gistBody = snap => ({ description:"Charts – synchronizace", files:{ "muj-graf.json":{ content: JSON.stringify(snap) } } });
+const ghErr = e => { const m = String(e && e.message || e); return m === "401" ? "GitHub token vypršel nebo neplatí, vytvoř a vlož nový" : m === "404" ? "token nemá povolené „gist“, vytvoř nový" : m === "403" || m === "429" ? "GitHub teď omezil přístup, zkusí se to znovu" : /^5\d\d$/.test(m) ? "GitHub má výpadek, zkusí se to znovu" : /fetch|network|load failed|abort|timed? ?out/i.test(m) ? "bez připojení, zkusí se to znovu" : m; };
 async function findGist(){
   const r = await gh("/gists?per_page=100"); if (!r.ok) throw new Error(r.status);
   const g = (await r.json()).find(x => x.files && x.files["muj-graf.json"]); return g ? g.id : "";
@@ -1137,13 +1163,15 @@ function mergeLists(base, win, lose){
   lose.forEach(s => { const add = s.items.filter(x => !b.has(x) && !have.has(x)), t = out.find(x => x.id === s.id); if (t) t.items.push(...add); else if (add.length || !base.some(x => x.id === s.id)) out.push({ ...s, items: add }); });
   return out.filter(s => s.items.length || !base.some(x => x.id === s.id) || lose.some(x => x.id === s.id));
 }
-async function doSync(apply){
+async function doSync(apply, again){
   if (!gistId){ gistId = await findGist(); if (gistId) origSet("gistid", gistId); }
   if (!gistId){
     const r = await gh("/gists", { method:"POST", body: JSON.stringify({ ...gistBody(snapshot()), public:false }) }); if (!r.ok) throw new Error(r.status);
     gistId = (await r.json()).id; origSet("gistid", gistId); localKeys().forEach(k => keyStamps[k] = localTime(k)); saveStamps(); legacyLocal = false; return;
   }
-  const r = await gh("/gists/" + gistId, { cache:"no-store" }); if (!r.ok) throw new Error(r.status);
+  const r = await gh("/gists/" + gistId, { cache:"no-store" });
+  if (r.status === 404 && !again){ gistId = ""; origSet("gistid", ""); return doSync(apply, true); } // the Gist was deleted on GitHub → find it again or make a new one
+  if (!r.ok) throw new Error(r.status);
   const f = (await r.json()).files["muj-graf.json"];
   const remote = f ? JSON.parse(f.truncated ? await (await fetch(f.raw_url)).text() : f.content) : { data:{}, stamps:{} };
   const rs = remote.stamps, legacy = !rs || legacyLocal, J = JSON.stringify, data = {}, st = {}, toLocal = {}; let needPush = !rs, newBase = null;
@@ -1181,13 +1209,18 @@ async function doSync(apply){
 async function runSync(apply){
   if (!ghToken || frozen) return;
   while (syncing) await syncing;
-  syncing = doSync(apply).then(() => { if (!frozen) syncStatus = "Aktuální " + new Date().toLocaleTimeString("cs-CZ"); }, e => { syncStatus = "Chyba synchronizace (" + e.message + ")"; });
+  syncing = doSync(apply).then(() => { if (!frozen) syncStatus = "Aktuální " + new Date().toLocaleTimeString("cs-CZ"); }, e => {
+    syncStatus = "Chyba synchronizace (" + ghErr(e) + ")";
+    // A dead token would fail silently for weeks: say it, once a day
+    if (/^40[14]$/.test(e.message) && store.get("syncWarn", "") !== nyDate()){ origSet("syncWarn", nyDate()); toast("⚠️ Synchronizace nefunguje: " + esc(ghErr(e)) + ".<br><small>Klikni na ikonu synchronizace.</small>", 12000); }
+  });
   await syncing; syncing = null; syncReady = true;
 }
 const push = () => runSync(false);
 async function pull(manual){ if (!ghToken || (!manual && Date.now() - lastPull < 30000)) return; lastPull = Date.now(); await runSync(true); }
 window.syncInfo = () => !ghToken ? "nenastaveno" : syncStatus || "připojeno";
 document.addEventListener("visibilitychange", () => { if (!document.hidden) pull(); });
+addEventListener("online", () => { if (/^Chyba/.test(syncStatus)) pull(true); });
 if (ghToken) pull(true);
 function openSync(){
   modal("Synchronizace mezi zařízeními", (b, re) => {
@@ -1224,12 +1257,12 @@ function openSync(){
           const content = f.truncated ? await (await fetch(f.raw_url)).text() : f.content;
           await restoreSnap(JSON.parse(content).data, "verze z " + tr.cells[0].textContent);
         });
-      } catch (e) { box.innerHTML = `<p class="xnote">Historii se nepodařilo načíst (${esc(e.message)}).</p>`; }
+      } catch (e) { box.innerHTML = `<p class="xnote">Historii se nepodařilo načíst (${esc(ghErr(e))}).</p>`; }
     };
     b.querySelector("#gs").onclick = async () => { ghToken = b.querySelector("#gt").value.trim(); origSet("ghtoken", ghToken); if (!ghToken) return re();
       syncStatus = "Připojuji…"; re();
-      try { const r = await gh("/user"); if (!r.ok) throw new Error(r.status === 401 ? "neplatný token" : r.status); await pull(true); if (!syncStatus.startsWith("Chyba")) syncStatus = syncStatus || "Připojeno"; }
-      catch (e) { syncStatus = "Chyba: " + e.message; } re(); };
+      try { const r = await gh("/user"); if (!r.ok) throw new Error(r.status); await pull(true); if (!syncStatus.startsWith("Chyba")) syncStatus = syncStatus || "Připojeno"; }
+      catch (e) { syncStatus = "Chyba: " + ghErr(e); } re(); };
     const n = b.querySelector("#gn"); if (n) n.onclick = async () => { syncStatus = "Synchronizuji…"; re(); await pull(true); re(); };
     const o = b.querySelector("#go"); if (o) o.onclick = () => { ghToken = ""; gistId = ""; origSet("ghtoken", ""); origSet("gistid", ""); syncStatus = ""; re(); };
   });
@@ -1409,8 +1442,8 @@ svgEl.addEventListener("dblclick", e => { const id = e.target.dataset && e.targe
   function drag(handle, move, end){
     handle.addEventListener("pointerdown", e => {
       e.preventDefault(); handle.setPointerCapture(e.pointerId); handle.classList.add("on");
-      const mv = ev => move(ev), up = () => { handle.classList.remove("on"); handle.removeEventListener("pointermove", mv); handle.removeEventListener("pointerup", up); end(); };
-      handle.addEventListener("pointermove", mv); handle.addEventListener("pointerup", up);
+      const mv = ev => move(ev), up = () => { handle.classList.remove("on"); handle.removeEventListener("pointermove", mv); handle.removeEventListener("pointerup", up); handle.removeEventListener("pointercancel", up); end(); };
+      handle.addEventListener("pointermove", mv); handle.addEventListener("pointerup", up); handle.addEventListener("pointercancel", up);
     });
   }
   const aside = document.querySelector("aside");
@@ -1708,7 +1741,7 @@ $("rpBack").onclick = () => { rpPause(); rpStep(-1); };
 $("rpSpeed").onchange = e => { rp.speed = +e.target.value; if (rp.timer){ rpPause(); $("rpPlay").click(); } };
 $("rpPick").onclick = () => { rpPause(); rp.on = false; bars = rp.full; drawChart(); rpBar.classList.remove("show"); rpStart(); };
 $("rpExit").onclick = rpExit;
-addEventListener("keydown", e => { if (e.key === "Escape" && (rp.on || rp.picking)) rpExit(); if (rp.on && !e.target.matches("input, select, textarea")){ if (e.key === "ArrowRight"){ e.preventDefault(); rpPause(); rpStep(1); } if (e.key === "ArrowLeft"){ e.preventDefault(); rpPause(); rpStep(-1); } } });
+addEventListener("keydown", e => { if (document.querySelector("dialog[open]")) return; if (e.key === "Escape" && (rp.on || rp.picking)) rpExit(); if (rp.on && !e.target.matches("input, select, textarea")){ if (e.key === "ArrowRight"){ e.preventDefault(); rpPause(); rpStep(1); } if (e.key === "ArrowLeft"){ e.preventDefault(); rpPause(); rpStep(-1); } } });
 // leaving the symbol/timeframe ends the replay
 const origSelect = select; select = function(...a){ if (rp.on || rp.picking) rpExit(); return origSelect.apply(this, a); };
 topBtn("replay", "Replay", "Přehrát graf svíčku po svíčce", () => rp.on ? rpExit() : rpStart());
@@ -1844,7 +1877,7 @@ HOOKS.infoExtra.push(q => {
     ${z.fair ? `<div class="tzt">Férová cena <b>${fmt(z.fair)}</b>${up != null ? ` <span class="${cls(up)}">(${sign(up)} % od ceny)</span>` : ""}${z.valAt ? ` <small>· ${esc(z.valAt)}</small>` : ""}</div>${bar}` : ""}
     ${z.teze ? `<div class="tzt">${nl(z.teze)}</div>` : ""}
     ${z.last ? `<div class="tzt"><small>Poslední hodnocení${z.lastAt ? " " + esc(z.lastAt) : ""}:</small><br>${nl(z.last)}</div>` : ""}
-    <a href="#" data-tz-open style="font-size:12px;color:var(--accent);text-decoration:none">📖 Celá teze</a>${z.report ? ` · <a href="${esc(z.report)}" target="_blank" rel="noopener" style="font-size:12px;color:var(--accent);text-decoration:none">Report ↗</a>` : ""}
+    <a href="#" data-tz-open style="font-size:12px;color:var(--accent);text-decoration:none">📖 Celá teze</a>${/^https?:/i.test(z.report || "") ? ` · <a href="${esc(z.report)}" target="_blank" rel="noopener" style="font-size:12px;color:var(--accent);text-decoration:none">Report ↗</a>` : ""}
   </details>`;
 });
 // very small markdown (## headings, - lists, paragraphs) for the deep thesis
@@ -1861,7 +1894,7 @@ function openTeze(sym){
       ${row("Výsledky " + esc(z.eq || "") + (z.eqAt ? " (" + esc(z.eqAt) + ")" : "") + (z.verdict ? " – " + esc(z.verdict) : ""), z.changes)}
       ${row("Jak je spočtená férová cena", z.how)}${row("Ohrožení násobku", z.risk)}${row("Klíčové ukazatele", z.kpi)}
       ${z.deep ? `<h4 style="margin-top:20px;border-top:1px solid var(--line);padding-top:12px">Hloubková teze</h4>${md(z.deep)}` : ""}
-      ${z.report ? `<p><a href="${esc(z.report)}" target="_blank" rel="noopener">Otevřít report ↗</a></p>` : ""}
+      ${/^https?:/i.test(z.report || "") ? `<p><a href="${esc(z.report)}" target="_blank" rel="noopener">Otevřít report ↗</a></p>` : ""}
       <p class="xnote">Ze Stocktrackeru (list „Teze“), naposledy importováno ${new Date(notes[sym].tzAt).toLocaleString("cs-CZ")}. Aktualizuješ znovu importem .xlsx v okně Portfolio.</p></div>`;
   }, true);
 }
@@ -2128,7 +2161,7 @@ async function gNews(sym){
     const src = it.querySelector("source"), s = src ? src.textContent : "";
     let title = (it.querySelector("title") || {}).textContent || ""; if (s && title.endsWith(" - " + s)) title = title.slice(0, -(s.length + 3));
     return { title, link: (it.querySelector("link") || {}).textContent, published: Date.parse((it.querySelector("pubDate") || {}).textContent) / 1000, source: s, host: src ? src.getAttribute("url") || "" : "" };
-  }).filter(a => a.title && a.link && a.published);
+  }).filter(a => a.title && /^https?:/i.test(a.link) && a.published);
 }
 async function yNews(sym){
   const [ex, t] = symOf(sym); if (!US_EX.test(ex)) return []; // Yahoo uses other tickers abroad
@@ -2321,7 +2354,7 @@ let tdMacro = null, tdAll = false;
 function openToday(){
   modal("Dnes", (b, re) => {
     const held = heldSyms(), us = held.concat(list).map(s => quotes[s]).find(q => q && US_EX.test(q.exchange || "") && q.current_session), ses = us ? sessOf(us) : "closed";
-    const sesTxt = { pre:"před otevřením · otevírá " + nyAt(570, 0), open:"trh je otevřený · zavírá " + nyAt(960, 0), post:"po zavření trhu", closed:"trh je zavřený" }[ses];
+    const sesTxt = { pre:"před otevřením · otevírá " + nyAt(570, 0), open:"trh je otevřený · zavírá " + nyAt(usClose(), 0) + (usClose() < 960 ? " (zkrácený den)" : ""), post:"po zavření trhu", closed:"trh je zavřený" + (usDay() === "closed" && nyNow().dow % 6 ? " (svátek v USA)" : "") }[ses];
     const day = new Date().toLocaleDateString("cs-CZ", { weekday:"long", day:"numeric", month:"long" });
     // Movers
     const pool = [...new Set([...held, ...(tdAll ? list : [])])].filter(s => quotes[s] && nowMove(quotes[s]) != null && !/^(TVC|FX|FX_IDC|ECONOMICS|SP|BINANCE|CRYPTO|CAPITALCOM)/.test(s));

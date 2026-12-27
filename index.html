@@ -367,7 +367,10 @@
   #liveDot { position:absolute; left:0; top:0; width:8px; height:8px; margin:-4px 0 0 -4px; border-radius:50%; z-index:2; pointer-events:none; display:none; background:currentColor; box-shadow:0 0 10px currentColor; }
   #liveDot::after { content:""; position:absolute; inset:0; border-radius:50%; border:1.5px solid currentColor; animation:ldot 2.2s ease-out infinite; }
   @keyframes ldot { from { transform:scale(1); opacity:.8; } to { transform:scale(3.6); opacity:0; } }
-  @media (prefers-reduced-motion: reduce) { #liveDot::after { animation:none; opacity:0; } }
+  @media (prefers-reduced-motion: reduce) { #liveDot::after { animation:none; opacity:0; } *, *::before, *::after { animation-duration:.01ms !important; animation-iteration-count:1 !important; transition-duration:.01ms !important; } }
+  :focus-visible { outline:2px solid #6cc8ff; outline-offset:2px; }
+  #list li:focus-visible, tr:focus-visible, .tdR:focus-visible { outline-offset:-2px; border-radius:8px; }
+  #chart:focus-visible, #chart *:focus-visible, dialog:focus-visible, dialog h3:focus-visible { outline:none; }
   /* Computer: panels float on a dark background with a blue and violet glow */
   @media (min-width: 761px) {
     :root { --card:linear-gradient(180deg, #ffffff0d, #ffffff05), #0f1420c7; }
@@ -470,11 +473,11 @@
 
   <aside>
     <div id="asideDrag" title="Táhni pro změnu šířky · dvojklik = výchozí"></div>
-    <h2>Seznamy <span><button class="dots m-only" id="mAdd">＋ akcie</button><button class="dots" id="addSec" title="Nová sekce">＋ sekce</button><button class="close" id="close">×</button></span></h2>
+    <h2>Seznamy <span><button class="dots m-only" id="mAdd">＋ akcie</button><button class="dots" id="addSec" title="Nová sekce">＋ sekce</button><button class="close" id="close" aria-label="Zavřít seznam">×</button></span></h2>
     <form class="add" id="addForm">
       <input id="addInput" placeholder="Přidat, např. NASDAQ:TSLA" autocomplete="off" autocapitalize="characters">
       <select id="addSecSel" title="Do sekce"></select>
-      <button class="primary" type="submit">+</button>
+      <button class="primary" type="submit" aria-label="Přidat do seznamu">+</button>
     </form>
     <ul id="list"></ul>
     <div id="infoDrag" title="Táhni nahoru/dolů · dvojklik = výchozí velikost"></div>
@@ -486,8 +489,8 @@
 <div id="sheetBg"></div>
 <div id="sheet"><div class="grab"></div><div id="sheetBody"></div></div>
 
-<dialog id="indDlg">
-  <header><h3>Indikátory</h3><button class="x" data-close>×</button></header>
+<dialog id="indDlg" aria-label="Indikátory">
+  <header><h3>Indikátory</h3><button class="x" data-close aria-label="Zavřít">×</button></header>
   <div class="body">
     <h4>Přidat</h4>
     <div class="avail" id="avail"></div>
@@ -496,8 +499,8 @@
   </div>
 </dialog>
 
-<dialog id="setDlg">
-  <header><h3>Nastavení</h3><button class="x" data-close>×</button></header>
+<dialog id="setDlg" aria-label="Nastavení">
+  <header><h3>Nastavení</h3><button class="x" data-close aria-label="Zavřít">×</button></header>
   <div class="body">
     <h4>Klíč k datům grafu (Twelve Data)</h4>
     <p style="margin:0;color:var(--muted)">Graf potřebuje bezplatný klíč. Uloží se jen v tomto zařízení.</p>
@@ -511,16 +514,21 @@
   </div>
 </dialog>
 
-<script src="https://unpkg.com/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js"></script>
+<script src="https://unpkg.com/lightweight-charts@5.0.9/dist/lightweight-charts.standalone.production.js" integrity="sha384-6/iv/tWhS2LqjhNmDWcisQfhsuS0IqxtaOo1ZnA8dzgpK1sYsn8Al1icSvt0qirp" crossorigin="anonymous"></script>
 <script>
 // Extension points used by extras.js (portfolio, earnings, compare, alerts, sync…)
-const HOOKS = { afterDraw:[], afterQuotes:[], extraTickers:[], infoExtra:[], itemMenu:[], moreSheet:[], overlay:[], sectionMenu:[], sortItems:null, blockReload:null };
+const HOOKS = { afterDraw:[], afterQuotes:[], extraTickers:[], infoExtra:[], itemMenu:[], moreSheet:[], overlay:[], sectionMenu:[], sortItems:null, blockReload:null, symFull:null };
 const hookOverlay = (W, H) => HOOKS.overlay.map(f => { try { return f(W, H) || ""; } catch { return ""; } }).join("");
 // ================= State =================
 const DEFAULT = ["NASDAQ:AMZN","NYSE:UBER","NYSE:NU","NASDAQ:AMD","TSX:CSU","NASDAQ:ASML","NASDAQ:GOOGL","NASDAQ:META","NYSE:SPGI","NASDAQ:BKNG"];
 const TF = [["1min","1m"],["5min","5m"],["15min","15m"],["1h","1h"],["4h","4h"],["1day","D"],["1week","W"],["1month","M"]];
 const INTRADAY = v => !["1day","1week","1month"].includes(v);
-const store = { get:(k,d)=>{ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set:(k,v)=>localStorage.setItem(k, JSON.stringify(v)) };
+const store = { get:(k,d)=>{ try { const v = localStorage.getItem(k); return v == null ? d : JSON.parse(v); } catch { return d; } }, set:(k,v)=>{ const s = JSON.stringify(v);
+  try { localStorage.setItem(k, s); }
+  catch { // storage full: give up what can be downloaded again and try once more, never lose the user's own data silently
+    localStorage.removeItem("fundCache");
+    try { localStorage.setItem(k, s); } catch { if (window.toast) toast("⚠️ Úložiště prohlížeče je plné, poslední změna se neuložila. Stáhni si zálohu (Synchronizace → Zálohy).", 12000); }
+  } } };
 
 // Watchlist sections. First run (or upgrade from the old flat list) builds Makro / Portfolio / Watchlist.
 const DEFAULT_SECTIONS = [
@@ -889,6 +897,7 @@ function drawChart(){
   mainSeries = addMain();
   mainSeries.applyOptions({ priceLineVisible:false }); // own price line from the last candle to the right (overlay below)
   mainSeries.setData(mainData());
+  applyDec();
 
   legendSeries = [];
   liqData = null; liqMarkers = null; vpInd = null;
@@ -989,7 +998,11 @@ const fmt = (v, d = 2) => v == null || isNaN(v) ? "–" : v.toLocaleString("en-U
 const sign = v => (v > 0 ? "+" : "") + fmt(v);
 const cls = v => v > 0 ? "up" : v < 0 ? "dn" : "";
 const vol = v => v == null ? "–" : v >= 1e9 ? fmt(v/1e9) + " B" : v >= 1e6 ? fmt(v/1e6) + " M" : v >= 1e3 ? fmt(v/1e3) + " K" : String(Math.round(v));
-const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;" }[c]));
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ "&":"&amp;", "<":"&lt;", ">":"&gt;", '"':"&quot;", "'":"&#39;" }[c]));
+// Prices in the chart: 2 decimals, more where the instrument is quoted finer (currencies, cheap coins)
+const chartDec = () => Math.min(4, Math.max(2, dec(quotes[current])));
+const fmtC = v => fmt(v, chartDec());
+function applyDec(){ const d = chartDec(); if (mainSeries && mainSeries._dec !== d){ mainSeries._dec = d; mainSeries.applyOptions({ priceFormat:{ type:"price", precision:d, minMove:+(10 ** -d).toFixed(d) } }); drawVer++; } }
 const symOf = full => full.includes(":") ? full.split(":") : ["", full];
 
 function renderLegend(p){
@@ -1002,7 +1015,7 @@ function renderLegend(p){
   const [ex, sym] = symOf(current);
   const tfl = (TF.find(t => t[0] === interval) || [,""])[1];
   let h = `<div class="ttl">${esc(sym)}<small>${esc(ex)} · ${tfl}</small></div>
-    <div class="row"><span class="lbl">O</span><span class="${c}">${fmt(b.open)}</span><span class="lbl">H</span><span class="${c}">${fmt(b.high)}</span><span class="lbl">L</span><span class="${c}">${fmt(b.low)}</span><span class="lbl">C</span><span class="${c}">${fmt(b.close)}</span><span class="${cls(ch)}">${sign(ch)} (${sign(chp)}%)</span></div>`;
+    <div class="row"><span class="lbl">O</span><span class="${c}">${fmtC(b.open)}</span><span class="lbl">H</span><span class="${c}">${fmtC(b.high)}</span><span class="lbl">L</span><span class="${c}">${fmtC(b.low)}</span><span class="lbl">C</span><span class="${c}">${fmtC(b.close)}</span><span class="${cls(ch)}">${ch > 0 ? "+" : ""}${fmtC(ch)} (${sign(chp)}%)</span></div>`;
   const eye = L => `<span class="eye" data-eye="${inds.indexOf(L.ind)}" title="${L.off ? "Zobrazit" : "Skrýt"}"><svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M1.5 10S5 4 10 4s8.5 6 8.5 6-3.5 6-8.5 6S1.5 10 1.5 10z"/><circle cx="10" cy="10" r="2.5"/>${L.off ? `<path d="M3 17L17 3"/>` : ""}</svg></span>`;
   const valHtml = L => L.vals.map(v => { const d = v.s.dataByIndex(i); return `<span style="color:${v.color}">${d && d.value != null ? fmt(d.value, v.dec ?? 2) + (v.suffix === "CUR" ? " " + ((quotes[current] && quotes[current].currency) || "") : (v.suffix || "")) : "–"}</span>`; }).join(" ");
   for (const L of legendSeries){
@@ -1430,9 +1443,9 @@ const R = {
     return o.ln(...p, ...q) + o.ln(p[0], p[1], p[0] + 60, p[1], 'stroke-dasharray="4 3"', o.c, 1) +
       `<path d="M${p[0] + r},${p[1]} A${r},${r} 0 0 ${ang > 0 ? 0 : 1} ${ex},${ey}" fill="none" stroke="${o.c}" stroke-width="1"/>` + o.tag(p[0] + r + 6, p[1] - 4, deg + "°"); },
   hline:o => { const y = o.P[0][1]; o.hitLine(0, y, o.W, y);
-    return o.ln(0, y, o.W, y) + o.tag(o.W - 6, y - 4, fmt(o.d.pts[0].p), o.c, "end", 10); },
+    return o.ln(0, y, o.W, y) + o.tag(o.W - 6, y - 4, fmtC(o.d.pts[0].p), o.c, "end", 10); },
   hray:o => { const [x, y] = o.P[0]; o.hitLine(x, y, o.W, y);
-    return o.ln(x, y, o.W, y) + o.tag(o.W - 6, y - 4, fmt(o.d.pts[0].p), o.c, "end", 10); },
+    return o.ln(x, y, o.W, y) + o.tag(o.W - 6, y - 4, fmtC(o.d.pts[0].p), o.c, "end", 10); },
   vline:o => { const x = o.P[0][0]; o.hitLine(x, 0, x, o.H); return o.ln(x, 0, x, o.H); },
   crossline:o => { const [x, y] = o.P[0]; o.hitLine(x, 0, x, o.H); o.hitLine(0, y, o.W, y); return o.ln(x, 0, x, o.H) + o.ln(0, y, o.W, y); },
 
@@ -1457,10 +1470,10 @@ const R = {
 
   fib:o => { const [p, q] = o.P, x1 = Math.min(p[0], q[0]), x2 = Math.max(p[0], q[0]); let s = o.ln(...p, ...q, 'stroke-dasharray="4 3"', o.c, 1);
     FIB.forEach((l, k) => { const price = o.d.pts[1].p + (o.d.pts[0].p - o.d.pts[1].p) * l, y = Y(price); if (y == null) return;
-      o.hitLine(x1, y, x2, y); s += o.ln(x1, y, x2, y, "", FIB_COL[k], 1.2) + o.tag(x1 + 4, y - 3, `${l} (${fmt(price)})`, FIB_COL[k]); }); return s; },
+      o.hitLine(x1, y, x2, y); s += o.ln(x1, y, x2, y, "", FIB_COL[k], 1.2) + o.tag(x1 + 4, y - 3, `${l} (${fmtC(price)})`, FIB_COL[k]); }); return s; },
   fibext:o => { const [A, B, C] = o.d.pts, [, , pc] = o.P, w = Math.max(80, Math.abs(o.P[1][0] - o.P[0][0])); let s = o.pl(o.P, 'stroke-dasharray="4 3"', o.c, 1);
     [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618, 3.618, 4.236].forEach((l, k) => { const price = C.p + (B.p - A.p) * l, y = Y(price); if (y == null) return;
-      o.hitLine(pc[0], y, pc[0] + w, y); s += o.ln(pc[0], y, pc[0] + w, y, "", FIB_COL[k], 1.2) + o.tag(pc[0] + w + 4, y + 4, `${l} (${fmt(price)})`, FIB_COL[k]); }); return s; },
+      o.hitLine(pc[0], y, pc[0] + w, y); s += o.ln(pc[0], y, pc[0] + w, y, "", FIB_COL[k], 1.2) + o.tag(pc[0] + w + 4, y + 4, `${l} (${fmtC(price)})`, FIB_COL[k]); }); return s; },
   fibchannel:o => { const [a, b, c] = o.P, k = (b[1] - a[1]) / ((b[0] - a[0]) || 1e-6), dy = c[1] - (a[1] + k * (c[0] - a[0])); let s = "";
     [0, 0.236, 0.382, 0.5, 0.618, 0.786, 1, 1.618, 2.618].forEach((l, j) => { const p = [a[0], a[1] + dy*l], q = [b[0], b[1] + dy*l], e = o.ext(p, q);
       o.hitLine(...e); s += o.ln(...e, "", FIB_COL[j], 1.1) + o.tag(p[0] + 4, p[1] - 3, String(l), FIB_COL[j]); }); return s; },
@@ -1538,7 +1551,7 @@ const R = {
   avwap:o => { const i0 = Math.max(0, Math.ceil(tToIdx(o.d.pts[0].t))), pts = []; let pv = 0, vv = 0;
     for (let i = i0; i < bars.length; i++){ const b = bars[i], tp = (b.high + b.low + b.close) / 3; pv += tp * (b.volume || 0); vv += b.volume || 0; if (vv) pts.push([X(i), Y(pv / vv)]); }
     if (pts.length < 2) return ""; o.hit += `<polyline class="hit" data-id="${o.d.id}" points="${J(pts)}" fill="none" stroke="transparent" stroke-width="10"/>`;
-    const last = pts[pts.length - 1]; return o.pl(pts) + `<circle cx="${o.P[0][0]}" cy="${pts[0][1]}" r="3.5" fill="${o.c}"/>` + o.tag(last[0] + 4, last[1] - 4, "AVWAP " + fmt(mainSeries.coordinateToPrice(last[1]))); },
+    const last = pts[pts.length - 1]; return o.pl(pts) + `<circle cx="${o.P[0][0]}" cy="${pts[0][1]}" r="3.5" fill="${o.c}"/>` + o.tag(last[0] + 4, last[1] - 4, "AVWAP " + fmtC(mainSeries.coordinateToPrice(last[1]))); },
   frvp:o => { const [a, b] = o.d.pts; let i0 = tToIdx(a.t), i1 = tToIdx(b.t); if (i0 > i1) [i0, i1] = [i1, i0]; return vprofile(o, i0, i1); },
   avp:o => vprofile(o, tToIdx(o.d.pts[0].t), bars.length - 1),
 
@@ -1613,9 +1626,9 @@ function position(o, isLong){
   const rr = Math.abs(T.p - E.p) / (Math.abs(E.p - S.p) || 1), cx = x1 + w / 2;
   const tPct = (T.p - E.p) / E.p * 100 * (isLong ? 1 : -1), sPct = (S.p - E.p) / E.p * 100 * (isLong ? 1 : -1);
   return prof + loss + o.ln(x1, pe[1], x2, pe[1], "", "#9aa1b2", 1.2) +
-    o.box(cx, pt[1] + (pt[1] < pe[1] ? -6 : 20), `Cíl ${fmt(T.p)} (${sign(tPct)} %)`, "#26a69a") +
-    o.box(cx, ps[1] + (ps[1] < pe[1] ? -6 : 20), `Stop ${fmt(S.p)} (${sign(sPct)} %)`, "#ef5350") +
-    o.box(cx, pe[1] + 5, `${isLong ? "Long" : "Short"} ${fmt(E.p)} · R:R ${rr.toFixed(2)}`, "#1e2330", "#d6d9e0");
+    o.box(cx, pt[1] + (pt[1] < pe[1] ? -6 : 20), `Cíl ${fmtC(T.p)} (${sign(tPct)} %)`, "#26a69a") +
+    o.box(cx, ps[1] + (ps[1] < pe[1] ? -6 : 20), `Stop ${fmtC(S.p)} (${sign(sPct)} %)`, "#ef5350") +
+    o.box(cx, pe[1] + 5, `${isLong ? "Long" : "Short"} ${fmtC(E.p)} · R:R ${rr.toFixed(2)}`, "#1e2330", "#d6d9e0");
 }
 function vprofile(o, i0, i1){
   const vp = volumeProfile(i0, i1); if (!vp) return "";
@@ -1624,7 +1637,7 @@ function vprofile(o, i0, i1){
     s += `<rect x="${xL}" y="${yTop}" width="${wu}" height="${h}" fill="#26a69a66"/><rect x="${xL + wu}" y="${yTop}" width="${w - wu}" height="${h}" fill="#ef535066"/>`; });
   const yp = Y(vp.lo + vp.step * (vp.poc + 0.5)), box = `<rect x="${xL}" y="${Y(vp.lo + vp.step * vp.v.length)}" width="${Math.max(span, xR - xL)}" height="${Y(vp.lo) - Y(vp.lo + vp.step * vp.v.length)}" fill="transparent" stroke="${o.c}" stroke-opacity=".4" stroke-dasharray="3 3"/>`;
   o.hitArea(box);
-  return box + s + o.ln(xL, yp, xL + Math.max(span, xR - xL), yp, "", "#ef5350", 1.2) + o.tag(xL + 4, yp - 3, "POC " + fmt(vp.lo + vp.step * (vp.poc + 0.5)), "#ef5350", "start", 10);
+  return box + s + o.ln(xL, yp, xL + Math.max(span, xR - xL), yp, "", "#ef5350", 1.2) + o.tag(xL + 4, yp - 3, "POC " + fmtC(vp.lo + vp.step * (vp.poc + 0.5)), "#ef5350", "start", 10);
 }
 
 function renderDrawings(W, H){
@@ -1640,7 +1653,11 @@ function renderDrawings(W, H){
     const r = R[d.type]; if (!r) continue;
     const o = ctx(d, P, W, H);
     let body = "";
-    try { body = r(o); } catch (e) { continue; }
+    try { body = r(o); }
+    catch (e) { // a tool with more points that are not all placed yet: show the points so far, so you see what you draw
+      if (d !== pending) continue;
+      body = o.pl(P) + P.map(([x, y]) => `<circle cx="${x}" cy="${y}" r="3.5" fill="${d.color}"/>`).join("");
+    }
     // Generic hit area along the drawing's points, unless the renderer made its own
     if (!o.hit && P.length > 1) o.hit = `<polyline class="hit" data-id="${d.id}" points="${J(P)}" fill="none" stroke="transparent" stroke-width="12"/>`;
     s += `<g>${body}${o.hit}${drawLabel(d, P, W)}`;
@@ -1684,7 +1701,7 @@ function renderLiq(W, H){
     if (l.t2 == null){
       const c = l.up ? "#ef5350" : "#26a69a";
       s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="${c}" stroke-opacity=".75" stroke-width="1" stroke-dasharray="5 4"/>`;
-      s += `<text x="${W - 4}" y="${y - 3}" fill="${c}" font-size="10" text-anchor="end" font-family="system-ui,sans-serif">${fmt(l.p)}</text>`;
+      s += `<text x="${W - 4}" y="${y - 3}" fill="${c}" font-size="10" text-anchor="end" font-family="system-ui,sans-serif">${fmtC(l.p)}</text>`;
     } else {
       s += `<line x1="${x1}" y1="${y}" x2="${x2}" y2="${y}" stroke="#9aa1b2" stroke-opacity=".45" stroke-width="1" stroke-dasharray="2 3"/>`;
     }
@@ -1789,6 +1806,12 @@ svgEl.addEventListener("pointerup", e => {
   }
   if (drag){ if (drag.moved) { saveDrawings(); justDragged = true; } drag = null; }
 });
+// The system took the gesture over (a call, a swipe from the edge…): never leave a half-moved drawing stuck to the finger
+svgEl.addEventListener("pointercancel", () => {
+  if (pending && pending._free){ if (pending.pts.length >= 2) finishPending(); else pending = null; }
+  if (drag){ const d = drawings.find(z => z.id === drag.id); if (d) d.pts = drag.orig; drag = null; }
+  drawVer++;
+});
 svgEl.addEventListener("contextmenu", e => { if (pending && TOOL[pending.type].n === -1){ e.preventDefault(); finishMulti(); } });
 
 // Shift + click = quick measure (like TradingView): click again to fix it, next click clears it. Not saved.
@@ -1807,7 +1830,7 @@ wrapEl.addEventListener("pointermove", e => {
   const r = svgEl.getBoundingClientRect(); quick.pts[1] = fromXY(e.clientX - r.left, e.clientY - r.top); drawVer++;
 }, true);
 addEventListener("keydown", e => {
-  if (e.target.matches("input, select, textarea")) return;
+  if (e.target.matches("input, select, textarea") || document.querySelector("dialog[open]")) return; // an open window must not delete drawings behind it
   const mod = e.ctrlKey || e.metaKey;
   if (mod && (e.key === "z" || e.key === "Z") && !e.shiftKey){ e.preventDefault(); undo(); return; }
   if (mod && (e.key === "y" || e.key === "Y" || ((e.key === "z" || e.key === "Z") && e.shiftKey))){ e.preventDefault(); redo(); return; }
@@ -1825,11 +1848,18 @@ function renderTf(){
     box.appendChild(b);
   });
 }
-$("symInput").onkeydown = e => {
+// "KO" → "NYSE:KO" (your lists first, then TradingView). Without the exchange there would be no price. null = not found
+async function findSym(raw){
+  const v = String(raw).trim().toUpperCase(); if (!v) return null;
+  const s = v.includes(":") ? v : list.find(x => x.endsWith(":" + v)) || (HOOKS.symFull ? await HOOKS.symFull(v) : v);
+  if (!s && window.toast) toast(`<b>${esc(v)}</b> jsem nenašel. Zkus to i s burzou, např. NASDAQ:MSFT.`, 5000);
+  return s;
+}
+$("symInput").onkeydown = async e => {
   if (e.key !== "Enter") return;
-  let v = e.target.value.trim().toUpperCase(); if (!v) return;
-  if (!v.includes(":")) v = list.find(x => x.endsWith(":" + v)) || v;
-  e.target.blur(); select(v); loadQuotes();
+  const inp = e.target; if (!inp.value.trim()) return;
+  inp.blur(); const v = await findSym(inp.value);
+  if (v){ select(v); loadQuotes(); } else inp.value = symOf(current)[1];
 };
 $("ctype").value = chartType;
 $("ctype").onchange = e => { chartType = e.target.value; save(); drawChart(); };
@@ -1837,11 +1867,14 @@ $("shotBtn").onclick = async () => {
   if (!chart) return;
   selectDrawing(null); drawSig = ""; drawLoop();
   const c = chart.takeScreenshot(), ctx = c.getContext("2d");
-  if (!hideDraw && drawings.length){
-    const xml = new XMLSerializer().serializeToString(svgEl);
-    const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(xml);
-    try { await img.decode(); const k = c.width / $("chart").clientWidth; ctx.drawImage(img, 0, 0, svgEl.width.baseVal.value * k, svgEl.height.baseVal.value * k); } catch {}
+  for (const g of [$("liq"), hideDraw ? null : svgEl]){ // levels, volume profile and alerts, then your drawings
+    if (!g || !g.childElementCount) continue;
+    const img = new Image(); img.src = "data:image/svg+xml;charset=utf-8," + encodeURIComponent(new XMLSerializer().serializeToString(g));
+    try { await img.decode(); const k = c.width / $("chart").clientWidth; ctx.drawImage(img, 0, 0, g.width.baseVal.value * k, g.height.baseVal.value * k); } catch {}
   }
+  const k = c.width / $("chart").clientWidth; // which stock and timeframe it is, when you send the picture to someone
+  ctx.font = `600 ${15 * k}px system-ui,sans-serif`; ctx.fillStyle = "#d6d9e0"; ctx.textBaseline = "top";
+  ctx.fillText(`${symOf(current)[1]} · ${(TF.find(t => t[0] === interval) || [, ""])[1]} · ${new Date().toLocaleDateString("cs-CZ")}`, 12 * k, 10 * k);
   c.toBlob(b => { const a = document.createElement("a"); a.href = URL.createObjectURL(b); a.download = `${symOf(current)[1]}-${new Date().toISOString().slice(0,10)}.png`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); });
 };
 const fsEl = $("app");
@@ -1926,7 +1959,7 @@ const COLS = ["description","exchange","currency","sector","industry","close","c
   "postmarket_close","postmarket_change","postmarket_change_abs",
   "volume","average_volume_30d_calc","update_mode","current_session","open","high","low",
   "logoid","base_currency_logoid","currency_logoid","pricescale","type","earnings_release_next_date","earnings_release_date","market_cap_basic"];
-const LOGO = id => "https://s3-symbol-logo.tradingview.com/" + id + ".svg";
+const LOGO = id => "https://s3-symbol-logo.tradingview.com/" + encodeURI(id) + ".svg";
 // Number of decimals the instrument is quoted with (TradingView pricescale), max 5
 const dec = q => q && q.pricescale ? Math.min(5, Math.max(0, Math.round(Math.log10(q.pricescale)))) : 2;
 const fmtP = (q, v) => fmt(v, dec(q));
@@ -1950,8 +1983,8 @@ async function loadQuotes(){
     const j = await r.json();
     j.data.forEach(row => { const q = {}; COLS.forEach((c, i) => q[c] = row.d[i]); quotes[row.s] = q; });
   } catch (e) { /* offline: keep last values */ }
-  applyLive();
-  renderList(); renderInfo(); mergeQuote();
+  applyLive(); applyDec();
+  renderList(); renderInfo(); mergeQuote(); renderLegend(null);
   HOOKS.afterQuotes.forEach(f => { try { f(); } catch (e) { console.warn(e); } });
 }
 
@@ -1961,9 +1994,9 @@ async function loadQuotes(){
 let live = null; // { sym, price, at }
 function usOpenNow(){
   const [ex] = symOf(current); if (!US_EX.test(ex)) return false;
-  const { dow, min } = nyNow(), q = quotes[current];
+  const { min } = nyNow(), q = quotes[current], day = usDay();
   const holiday = min >= 590 && q && q.current_session === "out_of_session";
-  return dow >= 1 && dow <= 5 && min >= 570 && min < 961 && !holiday;
+  return day !== "closed" && min >= 570 && min <= usClose() && !holiday;
 }
 function applyLive(){
   const q = quotes[current];
@@ -2013,6 +2046,19 @@ function nyNow(){
   const o = {}; new Intl.DateTimeFormat("en-US", { timeZone:"America/New_York", hour12:false, weekday:"short", hour:"2-digit", minute:"2-digit" }).formatToParts(new Date()).forEach(p => o[p.type] = p.value);
   return { dow: ["Sun","Mon","Tue","Wed","Thu","Fri","Sat"].indexOf(o.weekday), min: (+o.hour % 24) * 60 + +o.minute };
 }
+// NYSE calendar, `add` days from today in New York: "closed" (weekend, holiday), "early" (closes at 13:00) or ""
+function usDay(add = 0){
+  const d = new Date(Date.parse(nyDate() + "T12:00:00Z") + add * 864e5), y = d.getUTCFullYear(), dow = d.getUTCDay();
+  if (dow === 0 || dow === 6) return "closed";
+  const D = (m, n) => new Date(Date.UTC(y, m, n, 12)), nth = (m, wd, n) => D(m, 1 + (wd - D(m, 1).getUTCDay() + 7) % 7 + (n - 1) * 7);
+  const obs = (m, n) => { const x = D(m, n), w = x.getUTCDay(); return D(m, n + (w === 0 ? 1 : w === 6 ? -1 : 0)); }; // on a weekend → Friday / Monday
+  const g = y % 19, c = Math.floor(y / 100), h = (c - (c >> 2) - Math.floor((8 * c + 13) / 25) + 19 * g + 15) % 30, i = h - Math.floor(h / 28) * (1 - Math.floor(29 / (h + 1)) * Math.floor((21 - g) / 11)); // Easter
+  const l = i - (y + (y >> 2) + i + 2 - c + (c >> 2)) % 7, em = 3 + Math.floor((l + 40) / 44), easter = D(em - 1, l + 28 - 31 * (em >> 2));
+  const lastMay = nth(5, 1, 1), ny = D(0, 1), same = x => x.toISOString().slice(0, 10) === d.toISOString().slice(0, 10), before = (x, n) => new Date(x - n * 864e5);
+  if ([ny.getUTCDay() === 0 ? D(0, 2) : ny, nth(0, 1, 3), nth(1, 1, 3), before(easter, 2), before(lastMay, 7), obs(5, 19), obs(6, 4), nth(8, 1, 1), nth(10, 4, 4), obs(11, 25)].some(same)) return "closed";
+  return [before(nth(10, 4, 4), -1), D(6, 3), D(11, 24)].some(same) ? "early" : "";
+}
+const usClose = () => usDay() === "early" ? 780 : 960; // minutes after midnight in New York
 // Local clock time of hh:mm New York time, `days` days from today
 function nyAt(min, days){ const n = nyNow(), d = new Date(Date.now() + ((min - n.min) + days * 1440) * 60e3);
   const t = d.toLocaleTimeString("cs-CZ", { hour:"2-digit", minute:"2-digit" });
@@ -2023,19 +2069,19 @@ function nyAt(min, days){ const n = nyNow(), d = new Date(Date.now() + ((min - n
   return ["v neděli","v pondělí","v úterý","ve středu","ve čtvrtek","v pátek","v sobotu"][d.getDay()] + " v " + t; }
 function mktStatus(q){
   const [ex] = symOf(current); if (!US_EX.test(ex)) return "";
-  const { dow, min } = nyNow(), wk = dow >= 1 && dow <= 5, cs = q.current_session;
-  const PRE = 240, OPEN = 570, CLOSE = 960, POST = 1200;
+  const { dow, min } = nyNow(), wk = usDay() !== "closed", cs = q.current_session;
+  const PRE = 240, OPEN = 570, CLOSE = usClose(), POST = CLOSE === 960 ? 1200 : 1020;
   let dot = "#7d8496", txt;
   // A weekday in regular hours that the (15 min delayed) feed still reports as out of session = exchange holiday
   const holiday = wk && min >= OPEN + 20 && min < CLOSE && cs === "out_of_session";
-  if (wk && !holiday && min >= OPEN && min < CLOSE){ dot = UP; txt = `Burza otevřená · zavírá ${nyAt(CLOSE, 0)}`; }
+  if (wk && !holiday && min >= OPEN && min < CLOSE){ dot = UP; txt = `Burza otevřená · zavírá ${nyAt(CLOSE, 0)}${CLOSE < 960 ? " (zkrácený den)" : ""}`; }
   else if (wk && !holiday && min >= PRE && min < OPEN){ dot = "#e0b84a"; txt = `☀ Pre-market · burza otevře ${nyAt(OPEN, 0)}`; }
-  else if (wk && !holiday && min >= CLOSE && min < POST){ dot = "#9c7bff"; txt = `☾ Post-market · do ${nyAt(POST, 0)}`; }
+  else if (wk && !holiday && min >= CLOSE && min < POST){ dot = "#9c7bff"; txt = `☾ Post-market · do ${nyAt(POST, 0).replace("v ", "")}`; }
   else {
-    // next weekday pre-market
-    let days = wk && min < PRE ? 0 : 1, d = (dow + days) % 7;
-    while (d === 0 || d === 6){ days++; d = (d + 1) % 7; }
-    txt = `Zavřeno${holiday ? " (svátek)" : ""} · pre-market začne ${nyAt(PRE, days)}`;
+    // pre-market of the next trading day
+    let days = wk && min < PRE ? 0 : 1;
+    while (usDay(days) === "closed") days++;
+    txt = `Zavřeno${holiday || (!wk && dow >= 1 && dow <= 5) ? " (svátek)" : ""} · pre-market začne ${nyAt(PRE, days)}`;
   }
   return `<div class="when mkt"><i style="background:${dot}"></i>${txt}</div>`;
 }
@@ -2070,13 +2116,15 @@ function renderInfo(){
 
 let dragItem = null; // { full, from } while dragging a row (desktop)
 function renderList(){
+  if (dragItem) return; // rebuilding the list would drop the row you are just dragging
   const ul = $("list");
-  const scroll = ul.scrollTop;
+  const scroll = ul.scrollTop, act = document.activeElement, foc = ul.contains(act) ? [...ul.children].indexOf(act.closest("li")) : -1, focDots = foc >= 0 && act.matches(".dots");
   ul.innerHTML = "";
   sections.forEach(sec => {
     const h = document.createElement("li");
     h.className = "sec" + (sec.open ? "" : " closed");
     h.innerHTML = `<span class="arr">▾</span><span>${esc(sec.name)}</span><span class="cnt">${sec.items.length}</span><button class="dots" title="Možnosti sekce">⋯</button>`;
+    h.tabIndex = 0;
     h.onclick = e => { if (e.target.closest(".dots")) return; sec.open = !sec.open; save(); renderList(); };
     h.querySelector(".dots").onclick = e => { e.stopPropagation(); sectionMenu(sec, e.currentTarget); };
     dropTarget(h, sec, sec.items.length);
@@ -2092,17 +2140,19 @@ function renderList(){
         <span class="q">${q && q.close != null ? `<span class="px">${fmtP(q, q.close)}</span><br class="m-only"><span class="abs ${cls(q.change)}">${q.change_abs != null ? signP(q, q.change_abs) : ""}</span><span class="chg ${cls(q.change)}">${sign(q.change)}%</span>
           ${s ? `<div class="ext">${s === "pre" ? "☀" : "☾"} <span class="m-only">${fmtP(q, q[s+"market_close"])} </span><span class="${cls(q[s+"market_change"])}">${sign(q[s+"market_change"])}%</span></div>` : ""}` : ""}</span>
         <button class="dots" title="Možnosti">⋯</button>`;
+      li.tabIndex = 0; if (full === current) li.setAttribute("aria-current", "true");
       li.onclick = () => select(full);
       li.querySelector(".dots").onclick = e => { e.stopPropagation(); itemMenu(full, sec, e.currentTarget); };
       li.oncontextmenu = e => { e.preventDefault(); itemMenu(full, sec, li.querySelector(".dots")); };
       li.draggable = !mobile();
       li.ondragstart = e => { dragItem = { full, from: sec }; e.dataTransfer.effectAllowed = "move"; };
-      li.ondragend = () => { dragItem = null; };
+      li.ondragend = () => { dragItem = null; renderList(); };
       dropTarget(li, sec, idx);
       ul.appendChild(li);
     });
   });
   ul.scrollTop = scroll;
+  if (foc >= 0 && ul.children[foc]) (focDots ? ul.children[foc].querySelector(".dots") : ul.children[foc]).focus({ preventScroll:true });
   const sel = $("addSecSel"), keep = sel.value;
   sel.innerHTML = sections.map(s => `<option value="${esc(s.id)}">${esc(s.name)}</option>`).join("");
   if (sections.some(s => s.id === keep)) sel.value = keep; else if (sections.length) sel.value = sections[sections.length-1].id;
@@ -2273,7 +2323,7 @@ const openSymSheet = () => openSheet(b => {
     });
     if (!box.children.length) box.innerHTML = `<p style="color:var(--muted);margin:10px 2px">V seznamu není. Stiskni „Otevřít“ pro ${esc(f)}.</p>`;
   };
-  const go = () => { let v = $("mSymIn").value.trim().toUpperCase(); if (!v) return; if (!v.includes(":")) v = list.find(x => x.endsWith(":" + v)) || v; open(v); };
+  const go = async () => { const v = await findSym($("mSymIn").value); if (v) open(v); };
   row.querySelector("button").onclick = go;
   $("mSymIn").onkeydown = e => { if (e.key === "Enter") go(); };
   $("mSymIn").oninput = draw;
@@ -2317,12 +2367,12 @@ $("mMore").onclick = () => openSheet(b => {
   chip(g4, "☰<small>Seznam</small>", false, () => $("mBack").click());
 });
 
-$("addForm").onsubmit = e => {
+$("addForm").onsubmit = async e => {
   e.preventDefault();
-  const inp = $("addInput");
-  const v = inp.value.trim().toUpperCase();
+  const inp = $("addInput"), v = await findSym(inp.value); if (!v) return;
   const sec = sections.find(s => s.id === $("addSecSel").value) || sections[0];
-  if (v && sec && !allItems().includes(v)) { sec.items.push(v); sec.open = true; save(); select(v); loadQuotes(); }
+  if (sec && !allItems().includes(v)) { sec.items.push(v); sec.open = true; }
+  save(); select(v); loadQuotes();
   inp.value = ""; inp.blur();
 };
 $("menu").onclick = () => drawer(true);
